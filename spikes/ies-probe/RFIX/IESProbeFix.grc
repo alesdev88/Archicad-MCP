@@ -1,0 +1,12 @@
+// MDID issued to Aleš Dolenec (developer ID 944204856). A release Archicad refuses
+// MDID_APICD and its example local IDs; see the handoff traps.
+'MDID' 32500 "Add-On Identifier" {
+	944204856
+	1024023916
+}
+
+
+'STR#' 32000 "Add-on Name and Description" {
+/* [  1] */		"IES Probe (spike)"
+/* [  2] */		"Spike: inspects what the API sees of Interactive Schedules. Not for production."
+}

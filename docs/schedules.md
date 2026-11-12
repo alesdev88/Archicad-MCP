@@ -62,3 +62,41 @@ scheme.
   first.
 - **`edit_schedule_scheme` refuses any file that would not survive a no-op save
   unchanged.** This protects the parts of the format the server does not model.
+
+## Reading a schedule's contents
+
+No tool does this yet, but a spike on 12.11.2026 (Archicad 29 build 5101,
+Tapir 2.0.0, branch `spike/schedule-content-access`) found one route that
+works, and ruled out the add-on route.
+
+**Works: the Publisher with format XLSX.** Add the schedule to a Publisher set
+by hand (a new schedule item defaulted to XLSX). Then Tapir's
+`PublishPublisherSet` with `outputPath` and `selectedNavigatorItemIds` writes
+`<ID> <Name>.xlsx` to that folder, without a dialog and without changing the
+project; about 1 s for a small door schedule. The schedule items in a set show
+in `API.GetNavigatorItemTree {type: PublisherSets, name}` as `ScheduleItem`, so
+a tool can find them. No API adds an item to a Publisher set, so that step
+stays manual, once per project or template.
+
+The file follows the schedule as set up (a transposed schedule gives fields as
+rows), with field groups and the title as merged cells. Numbers come as plain
+numbers in metres; composite fields as text in the project's locale
+(`0,90×2,10`); empty as `''`; unset as `'<Undefined>'`; symbol fields as `' '`
+with the symbols as embedded images. There are no element GUIDs: Element ID is
+the only key back to the model.
+
+**Does not work: a C++ add-on.** The schedule engine is internal to Archicad
+and exports nothing. Through the public API a schedule's Navigator item has an
+empty database, so neither `ACAPI_Database_ChangeCurrentDatabase` nor
+`ACAPI_Window_ChangeWindow` reaches it (`APIERR_BADDATABASE`, and a bad-window
+error). A Publisher format registered for `APIWind_IESCommonDrawingID` is
+offered for schedules and is called with `SaveIESProc`, but at that point the
+current database is the floor plan and there is no current window: the add-on
+gets an output path and nothing of the schedule.
+
+The probe add-on is in `spikes/ies-probe/`. Two things any add-on build here
+must get right: no rpath to the DevKit's `Support/Frameworks` (dyld would load
+the DevKit's quarantined copies and Archicad skips the add-on), and an MDID
+issued to a registered developer (a release Archicad refuses `MDID_APICD`,
+the DevKit examples' IDs included). Neither failure shows a dialog; only
+Archicad's FastLogger log says why.
