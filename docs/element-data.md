@@ -69,8 +69,13 @@ its id, lengths and areas in SI units), so the value is the same whichever read
 gave it. On Tapir 2.0.0, and for Guid-valued properties on any version, Tapir
 answers in text, which the server converts by the definition's type: an
 enumeration comes as its display text, and General Parameters / Layer as the
-layer's index, not its name. A multi-choice value is a list of option names
-either way.
+layer's index, not its name. `get_element_data` gives the value as the read
+gave it, so from the official read and Tapir's typed read alike an option set
+shows as its id: `{"type": "nonLocalizedValue", ...}` or
+`{"type": "displayValue", ...}` for a single choice, a list of
+`{"enumValueId": ...}` items for a multi-choice. Where values are compared
+(rules, `find_elements`) an option is its name, so a multi-choice value is a
+list of option names either way.
 
 ## Writing
 

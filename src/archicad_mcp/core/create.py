@@ -177,7 +177,8 @@ _PICTURE_NOTES = (
 _CHANGE_MARKER_NOTES = (
     "Placed in the active window's database. changeId names an existing Change "
     "(GetRevisionChanges lists them), or a new one with createChange true and "
-    "changeDescription.",)
+    "changeDescription. A Change made with createChange stays in the project after its "
+    "marker is deleted.",)
 
 # How far a created stair may reach past its baseline and flights before it is
 # reported: the straight stair of 23.10.2026 reached 0.14 m past its baseline's end.

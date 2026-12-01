@@ -144,7 +144,8 @@ Numeric values are in SI base units, the units the JSON API itself uses:
 | Angle | radian |
 
 Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
-`false`. Enum values are their display text. Story values are integers.
+`false`. An option compares as its non-localized value where Archicad has one,
+else its display text. Story values are integers.
 
 ### Result
 
@@ -157,8 +158,9 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
 
 - `candidates`: how many elements the type filters left for the criteria to test.
 - `property_reads`: how many elements were sent to `GetPropertyValuesOfElements`,
-  counting an element again when it was also sent to Tapir's own
-  `GetPropertyValuesOfElements` for the values the official API refused.
+  counting an element again when it was also sent to Tapir's
+  `GetTypedPropertyValuesOfElements` or its own `GetPropertyValuesOfElements` for
+  the values the official API refused (an element sent to both counts once).
   This is the number to watch.
 - `skipped_not_available`: (element, property) pairs answered as `not_available`
   from the definition's availability, without a read.
