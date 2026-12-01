@@ -63,6 +63,17 @@ def test_cell_unwraps_enum_ids_to_strings():
     assert multi.value == ["A", "B"]
 
 
+def test_cell_unwraps_the_wrapped_multi_choice_shape():
+    # The official schema and Tapir's EnumValueIds both wrap each chosen option.
+    multi = Cell.from_api({"type": "multiEnum", "status": "normal", "value": [
+        {"enumValueId": {"type": "nonLocalizedValue", "nonLocalizedValue": "A"}},
+        {"enumValueId": {"type": "displayValue", "displayValue": "B"}}]})
+    assert multi.value == ["A", "B"]
+    single = Cell.from_api({"type": "singleEnum", "status": "normal",
+                            "value": {"type": "displayValue", "displayValue": "On"}})
+    assert single.value == "On"
+
+
 def test_cell_from_value_treats_none_as_user_undefined():
     assert Cell.from_value(None).status == "userUndefined"
     assert Cell.from_value("x") == Cell("normal", "x")
