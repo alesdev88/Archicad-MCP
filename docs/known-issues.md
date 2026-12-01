@@ -595,6 +595,29 @@ favourite that keeps a copy in `edit_attributes`, the one undo step, a library a
 `library-parts-loaded`, `gdl_check` on a broken part, `link_workspace`, the `ifc-spatial-structure`
 rule (it needs a real project), and a reservation dry run (it needs a Teamwork project).
 
+## Tapir 2.0.2: the live check of 01.12.2026
+
+The definitions synced from the 2.0.2 tag (2.0.1 and 2.0.2 added 47 commands), run on
+MCP-Test (Archicad 29 build 5101, stock Tapir 2.0.2). The model held no elements. What was found:
+
+- **Exclusive bounds:** from 2.0.2 Tapir's schemas say `"minimum": 0, "exclusiveMinimum": true`,
+  the draft-4 way. The validators here read that `true` as the number 1, so before the fix the
+  dry run refused a 0.2 m wall as "less than or equal to the minimum of True", and the gateway
+  would have refused the same values. The registry now rewrites such bounds as
+  `"exclusiveMinimum": 0`. Live: a 0.2 m wall passes the dry run and a 0 m wall is refused.
+- **All 47 new commands** answer `IsAddOnCommandAvailable` on 2.0.2, and Tapir reports 2.0.2,
+  so `create_elements` gives no out-of-date warning.
+- **New `create_elements` types:** angle_dimension, radial_dimension, picture (from a file path)
+  and change_marker (cloud only, linked to no Change) each placed once on the floor plan and read
+  back with their own types, then deleted. A circle created with `CreateCircles` reads back as
+  an `Arc`, and the radial dimension's host check accepted it.
+- **`GetPolygonVertexIdsOfElements`** is labelled 2.0.1 in the 2.0.2 definitions, but the 2.0.1
+  release does not have it, so the registry says 2.0.2.
+
+Not run: a change marker that creates a Change (a Change stays in the project), a picture
+from `imageData`, the new types in a section or worksheet, and the live suite's two snapshot
+tests (they need elements in the model).
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

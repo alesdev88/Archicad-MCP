@@ -170,6 +170,14 @@ _SKYLIGHT_NOTES = (
     "Tapir's own description says surface placement is left to Archicad and has not been "
     "verified for this command: look at the skylight on its roof after creating it.",)
 _MARKER_NOTES = ("Placed in the active window: a floor plan, section or elevation.",)
+_PICTURE_NOTES = (
+    "Give the image as path or as imageData (the file as base64 text), not both. Archicad "
+    "opens path itself, so it is a path on the computer Archicad runs on; the image is "
+    "copied into the project.",)
+_CHANGE_MARKER_NOTES = (
+    "Placed in the active window's database. changeId names an existing Change "
+    "(GetRevisionChanges lists them), or a new one with createChange true and "
+    "changeDescription.",)
 
 # How far a created stair may reach past its baseline and flights before it is
 # reported: the straight stair of 23.10.2026 reached 0.14 m past its baseline's end.
@@ -271,6 +279,18 @@ CREATE_TYPES: dict[str, CreateType] = {
                                            hosts=("wallId",), host_types=_WALL),
     "section_dimension": CreateType("CreateAssociativeDimensionsOnSection",
                                     "dimensionsData", window=None),
+    # Tapir 2.0.1. An angle dimension is static, measuring two lines given by points.
+    "angle_dimension": CreateType("CreateAngleDimensions", "angleDimensionsData",
+                                  window=None, favorite_type="AngleDimension"),
+    "radial_dimension": CreateType("CreateRadialDimensions", "radialDimensionsData",
+                                   window=None, favorite_type="RadialDimension",
+                                   hosts=("elementId",),
+                                   host_types=frozenset({"Arc", "Circle", "Wall"})),
+    # Images and revision clouds, Tapir 2.0.1
+    "picture": CreateType("CreatePictures", "picturesData", window=None,
+                          notes=_PICTURE_NOTES),
+    "change_marker": CreateType("CreateChangeMarkers", "changeMarkersData", window=None,
+                                notes=_CHANGE_MARKER_NOTES),
     # On a layout
     "drawing": CreateType("CreateDrawings", "drawingsData", window=LAYOUT),
 }

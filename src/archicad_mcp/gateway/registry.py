@@ -82,6 +82,31 @@ def _load_js_json(path: Path, var_name: str):
     return json.loads(text)
 
 
+_EXCLUSIVE_BOUNDS = (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum"))
+
+
+def numeric_exclusive_bounds(schema):
+    """The schema with draft-4 exclusive bounds written the current way.
+
+    From Tapir 2.0.2 the definitions say "minimum": 0, "exclusiveMinimum": true.
+    The validators here follow a current draft, where exclusiveMinimum is itself
+    the limit, so they read that true as the number 1 and refuse a 0.2 m wall.
+    A bound true becomes the limit it qualified; a bound false is dropped, the
+    limit then being inclusive as draft 4 meant.
+    """
+    if isinstance(schema, list):
+        return [numeric_exclusive_bounds(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: numeric_exclusive_bounds(v) for k, v in schema.items()}
+    for exclusive, inclusive in _EXCLUSIVE_BOUNDS:
+        if not isinstance(out.get(exclusive), bool):
+            continue
+        if out.pop(exclusive) and inclusive in out:
+            out[exclusive] = out.pop(inclusive)
+    return out
+
+
 def _resolve_refs(schema, definitions, seen=None):
     # `seen` tracks the refs on the CURRENT path (immutable, per-branch) so that
     # diamond references (same def reached via two sibling branches) resolve fully,
@@ -109,8 +134,11 @@ def _resolve_refs(schema, definitions, seen=None):
 # definitions agree, so the entry can go.
 _FIRST_IN_1_8_0 = ("labelled 1.7.2 in the 1.8.0 definitions, absent from the 1.7.2 and 1.7.3 "
                    "releases (merged after 30.10.2026)")
+_FIRST_IN_2_0_2 = ("labelled 2.0.1 in the 2.0.2 definitions, absent from the 2.0.1 release "
+                   "and listed among the commands new in 2.0.2 in its release notes")
 CORRECTED_VERSIONS: dict[str, tuple[str, str]] = {
     "ModifyPens": ("1.8.0", _FIRST_IN_1_8_0),
+    "GetPolygonVertexIdsOfElements": ("2.0.2", _FIRST_IN_2_0_2),
 }
 
 
@@ -118,9 +146,10 @@ CORRECTED_VERSIONS: dict[str, tuple[str, str]] = {
 def build_registry() -> dict[str, CommandInfo]:
     registry: dict[str, CommandInfo] = {}
 
-    groups = _load_js_json(DEFINITIONS_DIR / "command_definitions.js", "gCommands")
-    definitions = _load_js_json(
-        DEFINITIONS_DIR / "common_schema_definitions.js", "gSchemaDefinitions")
+    groups = numeric_exclusive_bounds(
+        _load_js_json(DEFINITIONS_DIR / "command_definitions.js", "gCommands"))
+    definitions = numeric_exclusive_bounds(_load_js_json(
+        DEFINITIONS_DIR / "common_schema_definitions.js", "gSchemaDefinitions"))
     for group in groups:
         for cmd in group.get("commands", []):
             schema = cmd.get("inputScheme")
