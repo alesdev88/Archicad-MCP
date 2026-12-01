@@ -443,7 +443,9 @@ def _fill_from_tapir(conn, chunk: list[str], out: dict[str, dict[str, dict]],
     GetAllProperties are asked once, and the result (see _tapir_definitions)
     is returned for the following chunks. A gap whose id is not among the
     definitions is marked NOT_READ_UNKNOWN_ID and never sent, because one
-    unknown id fails every element of a Tapir call. Only elements with a gap
+    unknown id fails every element of a Tapir call (the typed command too:
+    live 01.12.2026, Tapir 2.0.2, it answered the element's row with an
+    error, not one error item). Only elements with a gap
     on a sendable property, and only properties with such a gap, are sent
     (see above).
     A cell the official read answered is never replaced. With the gate
