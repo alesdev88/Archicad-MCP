@@ -99,10 +99,51 @@ def test_unknown_field_lists_the_allowed_ones():
 
 
 def test_layer_only_change_on_a_type_without_a_command():
-    out = _dry(ModifyProject(), [{"guid": "CW-1", "layer": "Shell - General"},
-                                 {"guid": "HATCH-1", "thickness": 0.2}])
+    # HATCH-1 has a command now, so the command-less case is the curtain wall.
+    out = _dry(ModifyProject(), [{"guid": "CW-1", "layer": "Shell - General"}])
     assert _planned(out, "CW-1")["changes"]["layer"]["new"] == "Shell - General"
-    assert "only story, layer, draw_order and id" in _reason(out, "HATCH-1")
+    out = _dry(ModifyProject(), [{"guid": "CW-1", "thickness": 0.2}])
+    assert "only story, layer, draw_order and id" in _reason(out, "CW-1")
+
+
+@pytest.mark.parametrize("guid, field, value, current", [
+    ("HATCH-1", "fillPenIndex", 5, 1), ("POLYLINE-1", "linePenIndex", 3, 1),
+    ("ANGLE-1", "smallArc", True, False), ("RADIAL-1", "prefix", "R=", "R"),
+])
+def test_the_new_2d_types_plan_with_current_and_new(guid, field, value, current):
+    out = _dry(ModifyProject(), [{"guid": guid, field: value}])
+    assert _planned(out, guid)["changes"][field] == {"current": current, "new": value}
+
+
+def test_hatch_attribute_names_resolve():
+    project = ModifyProject()
+    changes = [{"guid": "HATCH-1", "fillId": "Background", "contourLineTypeId": "Dashed"}]
+    out = _dry(project, changes)
+    assert _planned(out, "HATCH-1")["changes"]["fillId"]["new"] == "Background"
+    [planned] = plan_changes(project.connect(), changes).planned
+    assert planned.item["fillId"] == {"guid": "1D87AE9A-3C74-4A1A-BE7C-56B7651F0F3C"}
+    assert planned.item["contourLineTypeId"] == {"guid": project.attribute_guid("Line", "Dashed")}
+
+
+ARCS = [{"begIndex": 0, "endIndex": 1, "arcAngle": 1.0}]
+
+
+def test_arcs_without_coordinates_are_refused():
+    out = _dry(ModifyProject(), [{"guid": "HATCH-1", "arcs": ARCS},
+                                 {"guid": "POLYLINE-1", "arcs": ARCS}])
+    assert "Tapir ignores arcs unless coordinates is sent too" in _reason(out, "HATCH-1")
+    assert "Tapir ignores arcs unless coordinates is sent too" in _reason(out, "POLYLINE-1")
+
+
+def test_hatch_holes_without_coordinates_are_refused():
+    out = _dry(ModifyProject(), [{"guid": "HATCH-1", "holes": []}])
+    assert "Tapir ignores holes unless coordinates is sent too" in _reason(out, "HATCH-1")
+
+
+def test_a_dimension_line_cannot_be_moved():
+    line = {"begCoordinate": {"x": 0, "y": 0}, "endCoordinate": {"x": 2, "y": 0}}
+    out = _dry(ModifyProject(), [{"guid": "ANGLE-1", "firstLine": line}])
+    assert "ModifyAngleDimensions has no field 'firstLine'" in _reason(out, "ANGLE-1")
 
 
 def test_refusals_from_the_field_table():

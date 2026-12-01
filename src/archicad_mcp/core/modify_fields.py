@@ -15,6 +15,18 @@ The ones a caller cannot see from the schemas:
 * Some partial objects are rebuilt from scratch (wall visibility, the fill
   orientations), others are refused unless complete (object coordinates and
   dimensions), so the tool completes them from the current read.
+* ModifyHatches and ModifyPolylines replace the polygon as a whole: `arcs` (and a
+  hatch's `holes`) are refused unless `coordinates` is sent too, and a hatch's
+  outline is the open one (a last point repeating the first is dropped)
+  (Tapir 2.0.2, archicad-addon/Sources/ElementCreationCommands.cpp, ModifyOneHatch,
+  ModifyOnePolyline).
+* Tapir reads those polygons back itself (a hatch by its bounding box, a polyline
+  point by point) and answers failure when Archicad kept another, so a success
+  there is checked already (same file); the readback here leaves them uncompared.
+* ModifyAngleDimensions and ModifyRadialDimensions change settings only, never the
+  geometry (the measured lines or arc); ModifyRadialDimensions refuses customText
+  with textContent Measured (ExtendedElementCommands.cpp,
+  ApplyRadialDimensionSettings).
 * ModifyMorphs rotationDegreesZ mixes the x and z rows of the transformation,
   which turns the morph about Y and around the project origin.
 """
@@ -37,6 +49,9 @@ TYPE_COMMANDS: dict[str, str] = {
     "Stair": "ModifyStairs", "Railing": "ModifyRailings",
     "CutPlane": "ModifySections", "Elevation": "ModifySections",
     "Detail": "ModifyDetailMarkers", "Worksheet": "ModifyDetailMarkers",
+    # Tapir 2.0.2.
+    "Hatch": "ModifyHatches", "PolyLine": "ModifyPolylines",
+    "AngleDimension": "ModifyAngleDimensions", "RadialDimension": "ModifyRadialDimensions",
 }
 
 LIST_KEYS: dict[str, str] = {
@@ -49,6 +64,9 @@ LIST_KEYS: dict[str, str] = {
     "ModifyLabels": "labelsWithDetails",
     "ModifyStairs": "stairsWithDetails", "ModifyRailings": "railingsWithDetails",
     "ModifySections": "sectionsWithDetails", "ModifyDetailMarkers": "detailMarkersWithDetails",
+    "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
+    "ModifyAngleDimensions": "angleDimensionsWithDetails",
+    "ModifyRadialDimensions": "radialDimensionsWithDetails",
 }
 
 # This tool's name -> the field Tapir takes. `id` is the Element ID on every element here
@@ -89,6 +107,7 @@ ATTRIBUTE_FIELDS: dict[str, str] = {
     "profileId": "Profile", "surfaceId": "Surface", "lineTypeId": "Line",
     "cutLineType": "Line", "uncutLineType": "Line", "overheadLineType": "Line",
     "sectionFillId": "Fill", "coverFillType": "Fill",
+    "contourLineTypeId": "Line", "fillId": "Fill",
 }
 # Fields that hold an attribute index rather than an AttributeId.
 INDEX_ATTRIBUTE_FIELDS: dict[str, str] = {"lineTypeIndex": "Line"}
@@ -138,6 +157,9 @@ _NEEDS_OUTLINE: dict[tuple[str, str], str] = {
     ("ModifyMeshes", "polygonArcs"): "polygonCoordinates",
     ("ModifyMeshes", "holes"): "polygonCoordinates",
     ("ModifyDetailMarkers", "polygonArcs"): "clipPolygon",
+    ("ModifyHatches", "arcs"): "coordinates",
+    ("ModifyHatches", "holes"): "coordinates",
+    ("ModifyPolylines", "arcs"): "coordinates",
 }
 _POSITIVE_ONLY: dict[str, frozenset[str]] = {
     "ModifyMeshes": frozenset({"contourPen", "levelPen", "lineTypeIndex"}),
@@ -163,6 +185,9 @@ _NO_READ = frozenset({
     # of these, nor its locks.
     ("ModifyStairs", "treads"), ("ModifyStairs", "risers"), ("ModifyStairs", "structures"),
     ("ModifyStairs", "treadDepthLocked"), ("ModifyStairs", "totalHeightLocked"),
+    # The details give lineTypeId only, and ModifyRadialDimensions' customText is not in
+    # RadialDimensionDetails (its textContent shows it).
+    ("ModifyPolylines", "lineTypeIndex"), ("ModifyRadialDimensions", "customText"),
 })
 
 # Partial values completed from the current read, and the key they come from.
@@ -189,6 +214,13 @@ _COMPLETE_FROM: dict[tuple[str, str], str] = {
 _LIST_FIELDS = frozenset({"polygonOutline", "polygonArcs", "polygonCoordinates",
                           "holes", "sublines", "body", "levels", "runs",
                           "textureProjectionCoords", "clipPolygon"})
+
+# Polygon lists a readback leaves out, per command: `coordinates` is a point list on a
+# hatch or polyline but a point on an object, so the name alone cannot say.
+_POLYGON_FIELDS: frozenset[tuple[str, str]] = frozenset({
+    ("ModifyHatches", "coordinates"), ("ModifyHatches", "arcs"), ("ModifyHatches", "holes"),
+    ("ModifyPolylines", "coordinates"), ("ModifyPolylines", "arcs"),
+})
 
 # Style fields that make ModifyTexts / ModifyLabels rebuild the content.
 _RUN_STYLE = frozenset({"penIndex", "fontIndex", "bold", "italic", "underline",
@@ -369,7 +401,8 @@ def expected_read(command: str, field: str, sent, entry: dict):
 
 def compared(command: str, field: str) -> bool:
     """Whether a readback compares this field (False: geometry lists, no read)."""
-    return field not in _LIST_FIELDS and (command, field) not in _NO_READ
+    return (field not in _LIST_FIELDS and (command, field) not in _NO_READ
+            and (command, field) not in _POLYGON_FIELDS)
 
 
 def absolute_z(command: str, field: str, value) -> float | None:

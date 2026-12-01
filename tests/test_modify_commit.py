@@ -215,6 +215,26 @@ def test_geometry_lists_are_unverified():
     assert out["modified"] == 1
 
 
+def test_a_hatch_polygon_is_sent_and_left_unverified():
+    project = ModifyProject()
+    square = [{"x": 0, "y": 0}, {"x": 2, "y": 0}, {"x": 2, "y": 2}, {"x": 0, "y": 2}]
+    out = _commit(project, [{"guid": "HATCH-1", "coordinates": square, "arcs": [], "holes": []}])
+    assert out["modified"] == 1
+    assert {"coordinates", "arcs"} <= set(out["unverified"])
+    assert project.elements["HATCH-1"]["details"]["coordinates"] == square
+
+
+def test_each_2d_command_reads_back():
+    project = ModifyProject()
+    out = _commit(project, [{"guid": "HATCH-1", "fillPenIndex": 5},
+                            {"guid": "POLYLINE-1", "linePenIndex": 3},
+                            {"guid": "ANGLE-1", "smallArc": True},
+                            {"guid": "RADIAL-1", "prefix": "R="}])
+    assert out == {"dry_run": False, "requested": 4, "modified": 4}
+    assert {"ModifyHatches", "ModifyPolylines", "ModifyAngleDimensions",
+            "ModifyRadialDimensions"} <= set(project.command_names())
+
+
 def test_commit_with_everything_skipped_sends_nothing():
     project = ModifyProject()
     out = _commit(project, [{"guid": "NOPE", "layer": "Finish - Floor"}])

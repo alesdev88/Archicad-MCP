@@ -40,7 +40,8 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
     assert set(TYPE_COMMANDS) == {"Wall", "Beam", "Slab", "Column", "Window", "Door",
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
-                                  "Worksheet"}
+                                  "Worksheet", "Hatch", "PolyLine", "AngleDimension",
+                                  "RadialDimension"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
 
 
@@ -205,6 +206,11 @@ def test_summarize_and_compared():
     assert compared("ModifySlabs", "thickness")
     assert compared("ModifyObjects", "coordinates")
     assert not compared("ModifySlabs", "polygonOutline")
+    assert not compared("ModifyHatches", "coordinates")
+    assert not compared("ModifyPolylines", "arcs")
+    assert compared("ModifyHatches", "fillPenIndex")
+    assert not compared("ModifyPolylines", "lineTypeIndex")
+    assert not compared("ModifyRadialDimensions", "customText")
     assert not compared("ModifyMeshes", "sublines")
     assert not compared("ModifyDoors", "reveal")
 

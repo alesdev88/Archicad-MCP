@@ -31,6 +31,9 @@ LIST_KEYS = {
     "ModifyLabels": "labelsWithDetails",
     "ModifyStairs": "stairsWithDetails", "ModifyRailings": "railingsWithDetails",
     "ModifySections": "sectionsWithDetails", "ModifyDetailMarkers": "detailMarkersWithDetails",
+    "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
+    "ModifyAngleDimensions": "angleDimensionsWithDetails",
+    "ModifyRadialDimensions": "radialDimensionsWithDetails",
 }
 
 
