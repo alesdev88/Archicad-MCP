@@ -58,7 +58,8 @@ class ComparisonSpec(BaseModel):
         "is_not_user_undefined, available, not_available."))
     value: Value | None = Field(default=None, description=(
         "The value for a binary operator. Numeric values in SI base units: m, "
-        "m2, m3, radian (3000 mm -> 3). Enum values are their display text. "
+        "m2, m3, radian (3000 mm -> 3). An option compares as its non-localized "
+        "value where Archicad has one, else its display text. "
         "Story values are integers. Classification values are item IDs ('Wall') "
         "or GUIDs."))
 

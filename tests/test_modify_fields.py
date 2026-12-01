@@ -6,6 +6,7 @@ same at 1.7.1) on 19.10.2026; see docs/superpowers/specs/2026-10-19-modify-eleme
 import pytest
 
 from archicad_mcp.core.modify_fields import (
+    ELEMENT_ANSWERS,
     TYPE_COMMANDS,
     absolute_z,
     allowed_fields,
@@ -40,8 +41,24 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
     assert set(TYPE_COMMANDS) == {"Wall", "Beam", "Slab", "Column", "Window", "Door",
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
-                                  "Worksheet"}
+                                  "Worksheet", "Hatch", "PolyLine", "AngleDimension",
+                                  "RadialDimension", "CurtainWallPanel", "Picture"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
+
+
+def test_a_panel_takes_only_its_class():
+    assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
+    assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
+
+
+def test_a_picture_takes_its_settings_and_answers_elements():
+    assert allowed_fields("ModifyPictures") == {"position", "anchorPoint", "width", "height",
+                                                "angle", "mirrored", "transparent", "name"}
+    assert ELEMENT_ANSWERS == {"ModifyPictures"}
+    picture = D["PICTURE-1"]
+    assert all(current_value("ModifyPictures", name, picture) is not None
+               for name in allowed_fields("ModifyPictures"))
+    assert all(compared("ModifyPictures", name) for name in allowed_fields("ModifyPictures"))
 
 
 def test_allowed_fields():
@@ -205,6 +222,11 @@ def test_summarize_and_compared():
     assert compared("ModifySlabs", "thickness")
     assert compared("ModifyObjects", "coordinates")
     assert not compared("ModifySlabs", "polygonOutline")
+    assert not compared("ModifyHatches", "coordinates")
+    assert not compared("ModifyPolylines", "arcs")
+    assert compared("ModifyHatches", "fillPenIndex")
+    assert not compared("ModifyPolylines", "lineTypeIndex")
+    assert not compared("ModifyRadialDimensions", "customText")
     assert not compared("ModifyMeshes", "sublines")
     assert not compared("ModifyDoors", "reveal")
 
@@ -245,3 +267,29 @@ def test_height_on_a_wall_linked_to_a_story_warns_that_it_unlinks_it():
     linked = dict(WALL, details=dict(WALL["details"], relativeTopStory=1))
     assert any("relativeTopStory" in w
                for w in side_effects("ModifyWalls", {"height": 3.0}, linked))
+
+
+# A hatch's RGB fill colours show in its details only while they override the pen.
+HATCH = D["HATCH-1"]
+RED = {"red": 1, "green": 0.5, "blue": 0}
+
+
+@pytest.mark.parametrize("pen, colour, words", [
+    ("fillPenIndex", "foregroundColor", "foreground colour"),
+    ("fillBackgroundPenIndex", "backgroundColor", "background colour"),
+])
+def test_a_hatch_pen_warns_that_it_switches_off_the_rgb_colour(pen, colour, words):
+    coloured = dict(HATCH, details=dict(HATCH["details"], **{colour: RED}))
+    assert side_effects("ModifyHatches", {pen: 5}, coloured) == [
+        f"switches off the hatch's RGB {words} (1, 0.5, 0); give {colour} to keep it"]
+
+
+def test_a_hatch_pen_says_nothing_when_the_colour_is_given_or_there_is_none():
+    coloured = dict(HATCH, details=dict(HATCH["details"], foregroundColor=RED,
+                                        backgroundColor=RED))
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5, "foregroundColor": RED,
+                                              "fillBackgroundPenIndex": 0,
+                                              "backgroundColor": RED}, coloured)
+    assert "foregroundColor" not in HATCH["details"]
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5,
+                                              "fillBackgroundPenIndex": 0}, HATCH)

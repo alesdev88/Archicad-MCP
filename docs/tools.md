@@ -89,7 +89,24 @@ On a Tapir newer than 1.8.0 it also changes stairs and railings, and the name an
 reference ID of sections, elevations and detail and worksheet markers, and a
 marker's clip polygon. `id` stays the Element ID everywhere, so the reference ID in
 the marker is `reference_id`. Archicad solves a stair again after a change and may
-adjust the step values, which show up under `not_applied`. MEP elements stay in the
+adjust the step values, which show up under `not_applied`. On Tapir 2.0.1 or newer it
+also changes hatches, polylines, angle dimensions, pictures and curtain wall
+panels, and on 2.0.2 radial dimensions. A dimension changes its settings only,
+never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
+the panel class (1 or more; the dry run shows the current `className` beside it),
+and is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
+answers that Archicad accepted the change but did not apply it, and the commit
+lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
+story, layer, draw order or `id`. Archicad cannot change a picture in place: it
+replaces it with a new one with a new GUID, and the labels, dimensions,
+properties and classifications of the old one are lost. A commit therefore
+replaces a picture the call changes only with `replace_pictures=true`; without
+it the picture is skipped with the reason and the other changes go ahead. A call
+that would change nothing on a picture (every field given already has that
+value) is skipped either way, since Archicad would replace the picture all the
+same. The dry run warns about each picture, and `replaced` in the result lists
+`guid` and `new_guid` of every picture replaced. MEP elements stay in the
 gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
 command from the type.
 
@@ -146,7 +163,7 @@ Needs Tapir 1.6.0.
 
 ## Creating
 
-`create_elements` places any of the 51 element types Tapir can create: walls,
+`create_elements` places any of the 55 element types Tapir can create: walls,
 beams, columns, slabs, roofs, shells, morphs, meshes, stairs, railings (also along
 a 3D polyline), zones, curtain walls, grid elements, objects, lamps, doors and
 windows in walls, skylights in roofs and shells, openings (also from the Opening
@@ -154,7 +171,8 @@ tool's settings, Archicad 29), analytical loads, supports and links (Archicad 26
 MEP routes, elements, flexible segments and take-offs (Archicad 28), electrical
 panels, devices and circuits (Archicad 30), sections, elevations (Tapir 2.0), interior elevations, detail
 and worksheet markers, hotlink instances, 2D lines to texts and labels, keynote
-labels, dimensions and drawings on a layout. Shells, skylights, polyline railings,
+labels, dimensions, angle and radial dimensions, pictures, change markers (Tapir 2.0.1)
+and drawings on a layout. Shells, skylights, polyline railings,
 flexible segments, take-offs and the two markers need a Tapir newer than 1.8.0. Items use Tapir's own
 fields; `items=[]` returns a type's schema with notes on what it leaves out. The
 dry run validates every item, checks that a named favourite or library part
@@ -275,8 +293,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-863 commands with the Tapir 2.0.0 definitions (73 official, 790 Tapir), 387
-reads and 476 writes. The write half needs `confirm=true`, because it can reach
+910 commands with the Tapir 2.0.2 definitions (73 official, 837 Tapir), 396
+reads and 514 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`. The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)
 shows which commands have a tool of their own.

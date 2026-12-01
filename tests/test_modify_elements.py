@@ -6,6 +6,7 @@ import math
 import pytest
 
 from archicad_mcp.core.modify import modify_elements, plan_changes
+from archicad_mcp.core.modify_fields import PICTURE_REPLACED
 from archicad_mcp.core.part_records import PartRecords
 from tests.fixtures.learned_parts import LEAVES, bed_record, door_record, store
 from tests.fixtures.modify_project import ModifyProject
@@ -99,10 +100,200 @@ def test_unknown_field_lists_the_allowed_ones():
 
 
 def test_layer_only_change_on_a_type_without_a_command():
-    out = _dry(ModifyProject(), [{"guid": "CW-1", "layer": "Shell - General"},
-                                 {"guid": "HATCH-1", "thickness": 0.2}])
+    # HATCH-1 has a command now, so the command-less case is the curtain wall.
+    out = _dry(ModifyProject(), [{"guid": "CW-1", "layer": "Shell - General"}])
     assert _planned(out, "CW-1")["changes"]["layer"]["new"] == "Shell - General"
-    assert "only story, layer, draw_order and id" in _reason(out, "HATCH-1")
+    out = _dry(ModifyProject(), [{"guid": "CW-1", "thickness": 0.2}])
+    assert "only story, layer, draw_order and id" in _reason(out, "CW-1")
+
+
+@pytest.mark.parametrize("guid, field, value, current", [
+    ("HATCH-1", "fillPenIndex", 5, 1), ("POLYLINE-1", "linePenIndex", 3, 1),
+    ("ANGLE-1", "smallArc", True, False), ("RADIAL-1", "prefix", "R=", "R"),
+])
+def test_the_new_2d_types_plan_with_current_and_new(guid, field, value, current):
+    out = _dry(ModifyProject(), [{"guid": guid, field: value}])
+    assert _planned(out, guid)["changes"][field] == {"current": current, "new": value}
+
+
+def test_hatch_attribute_names_resolve():
+    project = ModifyProject()
+    changes = [{"guid": "HATCH-1", "fillId": "Background", "contourLineTypeId": "Dashed"}]
+    out = _dry(project, changes)
+    assert _planned(out, "HATCH-1")["changes"]["fillId"]["new"] == "Background"
+    [planned] = plan_changes(project.connect(), changes).planned
+    assert planned.item["fillId"] == {"guid": "1D87AE9A-3C74-4A1A-BE7C-56B7651F0F3C"}
+    assert planned.item["contourLineTypeId"] == {"guid": project.attribute_guid("Line", "Dashed")}
+
+
+ARCS = [{"begIndex": 0, "endIndex": 1, "arcAngle": 1.0}]
+
+
+def test_arcs_without_coordinates_are_refused():
+    out = _dry(ModifyProject(), [{"guid": "HATCH-1", "arcs": ARCS},
+                                 {"guid": "POLYLINE-1", "arcs": ARCS}])
+    assert "Tapir ignores arcs unless coordinates is sent too" in _reason(out, "HATCH-1")
+    assert "Tapir ignores arcs unless coordinates is sent too" in _reason(out, "POLYLINE-1")
+
+
+def test_hatch_holes_without_coordinates_are_refused():
+    out = _dry(ModifyProject(), [{"guid": "HATCH-1", "holes": []}])
+    assert "Tapir ignores holes unless coordinates is sent too" in _reason(out, "HATCH-1")
+
+
+def test_a_dimension_line_cannot_be_moved():
+    line = {"begCoordinate": {"x": 0, "y": 0}, "endCoordinate": {"x": 2, "y": 0}}
+    out = _dry(ModifyProject(), [{"guid": "ANGLE-1", "firstLine": line}])
+    assert "ModifyAngleDimensions has no field 'firstLine'" in _reason(out, "ANGLE-1")
+
+
+# Curtain wall panels: PANEL-1 (class 1, Glass), PANEL-0 (deleted) and PANEL-C
+# (customized) belong to CW-1.
+
+def test_a_panel_class_plans_with_the_class_name():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-1", "classIndex": 2}])
+    assert _planned(out, "PANEL-1")["changes"]["classIndex"] == {"current": "1 (Glass)", "new": 2}
+    assert not _warnings(out, "PANEL-1")
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_panel_class_below_one_is_refused(value):
+    out = _dry(ModifyProject(), [{"guid": "PANEL-1", "classIndex": value}])
+    assert ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "
+            "customized one") in _reason(out, "PANEL-1")
+
+
+def test_a_deleted_panel_is_refused():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-0", "classIndex": 2}])
+    assert ("this panel is deleted; assigning a class would bring it back"
+            in _reason(out, "PANEL-0"))
+
+
+def test_a_customized_panel_warns():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-C", "classIndex": 2}])
+    assert _planned(out, "PANEL-C")["changes"]["classIndex"]["new"] == 2
+    assert _warnings(out, "PANEL-C") == [
+        "the panel's own settings are replaced by those of class 2"]
+
+
+@pytest.mark.parametrize("field, value", [("layer", "Shell - General"), ("story", 1),
+                                          ("draw_order", 2), ("id", "P1")])
+def test_a_panel_refuses_the_common_fields(field, value):
+    out = _dry(ModifyProject(version="2.0.2"), [{"guid": "PANEL-1", field: value}])
+    assert _reason(out, "PANEL-1") == (
+        "a curtain wall panel belongs to its curtain wall: its story, layer, draw order and "
+        "ID are the curtain wall's")
+
+
+def test_a_panel_takes_its_curtain_walls_lock():                 # Review Focus 3
+    project = ModifyProject()
+    project.not_editable = {"CW-1"}
+    out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert _reason(out, "PANEL-1").startswith("its curtain wall CW-1: ")
+    assert out["planned_count"] == 0
+
+
+@pytest.mark.parametrize("state, words", [
+    ({"not_editable": {"CW-1"}}, "not editable"),
+    ({"not_editable": {"CW-1"}, "locked_layers": {54}}, "locked layer 'Shell - General'"),
+    ({"locked_property": {"CW-1"}}, "Edit > Locking"),
+    ({"elsewhere": {"CW-1"}}, "in another view's database"),
+])
+def test_a_panel_gets_the_reason_its_curtain_wall_gets(state, words):
+    project = ModifyProject()
+    for name, value in state.items():
+        setattr(project, name, value)
+    wall = _dry(project, [{"guid": "CW-1", "layer": "Finish - Floor"}])
+    panel = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert words in _reason(wall, "CW-1")
+    assert _reason(panel, "PANEL-1") == "its curtain wall CW-1: " + _reason(wall, "CW-1")
+
+
+def test_a_panel_beside_its_curtain_wall_shares_its_verdict():
+    project = ModifyProject()
+    project.not_editable = {"CW-1"}
+    out = _dry(project, [{"guid": "CW-1", "layer": "Finish - Floor"},
+                         {"guid": "PANEL-1", "classIndex": 2},
+                         {"guid": SLAB_B, "thickness": 0.25}])
+    assert _reason(out, "PANEL-1") == "its curtain wall CW-1: " + _reason(out, "CW-1")
+    assert [p["guid"] for p in out["planned"]] == [SLAB_B]
+
+
+def test_a_panel_without_an_owner_is_skipped():
+    no_owner = ModifyProject()
+    no_owner.owners = {}
+    no_command = ModifyProject()
+    no_command.missing_commands = {"GetHierarchicalElementOwners"}
+    for project in (no_owner, no_command):
+        out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+        assert _reason(out, "PANEL-1") == (
+            "the curtain wall this panel belongs to could not be found")
+
+
+def test_only_panels_ask_for_their_curtain_wall():
+    project = ModifyProject()
+    _dry(project, [{"guid": SLAB_B, "thickness": 0.25}])
+    probed = [p["addOnCommandId"]["commandName"]
+              for p in project.sent("API.IsAddOnCommandAvailable")]
+    assert "GetHierarchicalElementOwners" not in probed
+    assert not project.sent("GetHierarchicalElementOwners")
+    _dry(project, [{"guid": SLAB_B, "thickness": 0.25}, {"guid": "PANEL-1", "classIndex": 2}])
+    assert project.sent("GetHierarchicalElementOwners") == [
+        {"elements": [{"elementId": {"guid": "PANEL-1"}}], "ownerMode": "root"}]
+
+
+# Pictures: PICTURE-1 and PICTURE-2, 1 x 1 m on layer 48. ModifyPictures replaces a
+# picture by a new one with a new GUID (live 01.12.2026).
+
+def test_the_picture_sentences():
+    assert PICTURE_REPLACED == (
+        "is replaced by a new picture with a new GUID, because Archicad cannot change a "
+        "picture in place: its labels, dimensions, properties and classifications are lost")
+
+
+def test_a_picture_change_plans_with_current_and_new():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0, "transparent": True}])
+    assert out["planned_count"] == 1
+    assert _planned(out, "PICTURE-1")["changes"] == {
+        "width": {"current": 1, "new": 2.0}, "transparent": {"current": False, "new": True}}
+
+
+def test_a_picture_change_warns_that_it_is_replaced():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0}])
+    [w] = _warnings(out, "PICTURE-1")
+    assert w == PICTURE_REPLACED + "; without replace_pictures=true the commit skips it"
+
+
+def test_a_picture_change_warns_that_the_commit_replaces_it_when_asked():
+    project = ModifyProject()
+    out = modify_elements(project.connect(), [{"guid": "PICTURE-1", "width": 2.0}],
+                          replace_pictures=True)
+    [w] = _warnings(out, "PICTURE-1")
+    assert w == PICTURE_REPLACED + "; replace_pictures=true is given, so the commit replaces it"
+    assert out["dry_run"] is True
+    assert not [name for name, _ in project.core.calls if name.startswith(WRITES)]
+
+
+def test_plan_changes_keeps_a_picture_planned_either_way():
+    for replace in (False, True):
+        plan = plan_changes(ModifyProject().connect(), [{"guid": "PICTURE-1", "width": 2.0}],
+                            replace_pictures=replace)
+        assert [(p.guid, p.command) for p in plan.planned] == [("PICTURE-1", "ModifyPictures")]
+        assert not plan.skipped
+
+
+@pytest.mark.parametrize("field, value", [("layer", "Shell - General"), ("story", 1),
+                                          ("draw_order", 2), ("id", "P1")])
+def test_a_picture_refuses_the_common_fields(field, value):
+    out = _dry(ModifyProject(version="2.0.2"), [{"guid": "PICTURE-1", field: value}])
+    assert _reason(out, "PICTURE-1") == (
+        "Archicad cannot change a picture in place, so its story, layer, draw order and ID "
+        "cannot be set (SetDetailsOfElements refuses a picture)")
+
+
+def test_a_picture_refuses_what_modify_pictures_does_not_take():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "pixelWidth": 400}])
+    assert "ModifyPictures has no field 'pixelWidth'" in _reason(out, "PICTURE-1")
 
 
 def test_refusals_from_the_field_table():
@@ -678,6 +869,7 @@ def test_a_marker_dry_run_shows_the_reference_id_under_its_own_name():
     ("Railing", "ModifyRailings", {"height": 1.1}),
     ("CutPlane", "ModifySections", {"name": "A"}),
     ("Detail", "ModifyDetailMarkers", {"reference_id": "A"}),
+    ("Picture", "ModifyPictures", {"width": 2.0}),
 ])
 def test_the_new_commands_are_refused_on_a_tapir_without_them(kind, command, change):
     project = ModifyProject(version="1.8.0")

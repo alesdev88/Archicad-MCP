@@ -144,7 +144,8 @@ Numeric values are in SI base units, the units the JSON API itself uses:
 | Angle | radian |
 
 Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
-`false`. Enum values are their display text. Story values are integers.
+`false`. An option compares as its non-localized value where Archicad has one,
+else its display text. Story values are integers.
 
 ### Result
 
@@ -157,8 +158,9 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
 
 - `candidates`: how many elements the type filters left for the criteria to test.
 - `property_reads`: how many elements were sent to `GetPropertyValuesOfElements`,
-  counting an element again when it was also sent to Tapir's own
-  `GetPropertyValuesOfElements` for the values the official API refused.
+  counting an element again when it was also sent to Tapir's
+  `GetTypedPropertyValuesOfElements` or its own `GetPropertyValuesOfElements` for
+  the values the official API refused (an element sent to both counts once).
   This is the number to watch.
 - `skipped_not_available`: (element, property) pairs answered as `not_available`
   from the definition's availability, without a read.
@@ -167,7 +169,8 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
   (labels, dimensions, markers) or of sub-elements (stair treads, curtain wall
   panels) and does not support every definition. With
   Tapir 2.0.0 or newer, `find_elements` asks Tapir for exactly those values and
-  uses them. What stays unread, for example on an older Tapir, is listed here:
+  uses them (typed on 2.0.1 or newer, as text on 2.0.0 and for Guid-valued
+  properties). What stays unread, for example on an older Tapir, is listed here:
   one entry per reason, with the sorted property names and the number of
   (element, property) pairs (`cells`). A pair that was not read matches no
   operator, `not_available` included, so a count of 0 may only mean the value
@@ -198,7 +201,11 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
 5. **Tapir's read**, on Tapir 2.0.0 or newer, for the pairs the official read
    refused: 2D elements, sub-elements and definitions it does not support.
    Only those elements and properties are sent, in the same chunks and under
-   the same ceiling. What Tapir does not answer stays in `not_read`.
+   the same ceiling. On Tapir 2.0.1 or newer the typed command answers, so an
+   option set compares as its id like the official read; on 2.0.0, and for
+   Guid-valued properties, the text answer is parsed. A multi-choice value
+   compares as a list of option names in either read. What Tapir does not
+   answer stays in `not_read`.
 
 Steps 3 and 4 are aimed at the hypothesised crash trigger, a property read on an
 element the property does not apply to. Step 5 is not: it reads through

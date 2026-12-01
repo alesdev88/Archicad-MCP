@@ -31,7 +31,13 @@ LIST_KEYS = {
     "ModifyLabels": "labelsWithDetails",
     "ModifyStairs": "stairsWithDetails", "ModifyRailings": "railingsWithDetails",
     "ModifySections": "sectionsWithDetails", "ModifyDetailMarkers": "detailMarkersWithDetails",
+    "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
+    "ModifyAngleDimensions": "angleDimensionsWithDetails",
+    "ModifyRadialDimensions": "radialDimensionsWithDetails",
+    "ModifyCurtainWallPanels": "panelsWithDetails",
 }
+# The key an item names its element by, where it is not elementId.
+ID_KEYS = {"ModifyCurtainWallPanels": "panelId"}
 
 
 class ModifyProject:
@@ -57,6 +63,7 @@ class ModifyProject:
         self.fail: dict[tuple[str, str], dict] = {}  # (command, GUID) -> error
         self.partial: set[str] = set()              # applied, then answered failure
         self.raise_on: set[str] = set()             # commands that raise
+        self.raise_after: set[str] = set()          # commands that act, then raise
         self.mate_changes: dict[str, dict] = {}     # group mate -> entry keys a Modify sets
         self.dead_after: str | None = None          # this command, and every call after it, raises
         self._dead = False
@@ -75,6 +82,10 @@ class ModifyProject:
         # the active database does not list them (write test on MCP-Test,
         # 19.10.2026, where MoveElements answered success and moved nothing).
         self.elsewhere: set[str] = set()
+        # GetHierarchicalElementOwners: element -> its root owner (a ChildElement);
+        # every other element is answered as a SingleElement owning itself.
+        self.owners: dict[str, str] = {"PANEL-1": "CW-1", "PANEL-0": "CW-1",
+                                       "PANEL-C": "CW-1"}
         self.stories = load("stories.json")
         self.attributes: dict[str, list[dict]] = {
             "Composite": [
@@ -170,6 +181,18 @@ class ModifyProject:
                           if group == item["groupId"]["guid"]]}
             for item in p["groups"]]}
 
+    def hierarchical_owners(self, p):
+        out = []
+        for e in p["elements"]:
+            guid = e["elementId"]["guid"]
+            if guid in self.owners:
+                out.append({"ownerElementId": {"guid": self.owners[guid]},
+                            "hierarchicalElementType": "ChildElement"})
+            else:
+                out.append({"ownerElementId": {"guid": guid},
+                            "hierarchicalElementType": "SingleElement"})
+        return {"owners": out}
+
     def command_available(self, p):
         name = p["addOnCommandId"]["commandName"]
         return {"available": self.tapir and name not in self.missing_commands}
@@ -203,6 +226,7 @@ class ModifyProject:
             "GetGroupsOfElements": self.groups_of,
             "GetElementsOfGroups": self.elements_of_groups,
             "GetSuspendGroupsMode": lambda p: {"suspendGroups": self.suspend},
+            "GetHierarchicalElementOwners": self.hierarchical_owners,
         }
 
     def connect(self) -> ArchicadConnection:
@@ -233,8 +257,8 @@ class ModifyProject:
 
     # ---------- write handlers ----------
 
-    def _raise_if(self, command: str) -> None:
-        if command in self.raise_on:
+    def _raise_if(self, command: str, after: bool = False) -> None:
+        if command in (self.raise_after if after else self.raise_on):
             raise TapirCommandError(message=f"{command} timed out", code=None)
 
     def _level(self, index) -> float:
@@ -299,13 +323,15 @@ class ModifyProject:
                 self.elements[mate].update(copy.deepcopy(patch))
 
     def modify(self, command: str, list_key: str):
+        id_key = ID_KEYS.get(command, "elementId")
+
         def handler(p):
             self._raise_if(command)
             results = []
             for item in p[list_key]:
-                guid = item["elementId"]["guid"]
+                guid = item[id_key]["guid"]
                 fields = item.get("meshData") if "meshData" in item else \
-                    {k: v for k, v in item.items() if k != "elementId"}
+                    {k: v for k, v in item.items() if k != id_key}
                 if (command, guid) in self.fail:
                     results.append({"success": False, "error": self.fail[(command, guid)]})
                     continue
@@ -317,6 +343,26 @@ class ModifyProject:
                     results.append({"success": True})
             return {"executionResults": results}
         return handler
+
+    def modify_pictures(self, p):
+        """ModifyPictures as Archicad answers it (live 01.12.2026, Tapir 2.0.2): it cannot
+        change a picture in place, so every item it takes is replaced by a new picture
+        under a new GUID, the old GUID no longer reads, and the answer is `elements`, one
+        elementId or error per item."""
+        self._raise_if("ModifyPictures")
+        out = []
+        for item in p["picturesWithDetails"]:
+            guid = item["elementId"]["guid"]
+            if ("ModifyPictures", guid) in self.fail:
+                out.append({"error": self.fail[("ModifyPictures", guid)]})
+                continue
+            self._apply("ModifyPictures", guid,
+                        {k: v for k, v in item.items() if k != "elementId"})
+            new = f"{guid}-NEW"
+            self.elements[new] = self.elements.pop(guid)
+            out.append({"elementId": {"guid": new}})
+        self._raise_if("ModifyPictures", after=True)
+        return {"elements": out}
 
     def move(self, p):
         self._raise_if("MoveElements")
@@ -356,6 +402,7 @@ class ModifyProject:
                     "SetGDLParametersOfElements": self.set_parameters}
         for command, list_key in LIST_KEYS.items():
             handlers[command] = self.modify(command, list_key)
+        handlers["ModifyPictures"] = self.modify_pictures
         return handlers
 
 

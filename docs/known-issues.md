@@ -595,6 +595,69 @@ favourite that keeps a copy in `edit_attributes`, the one undo step, a library a
 `library-parts-loaded`, `gdl_check` on a broken part, `link_workspace`, the `ifc-spatial-structure`
 rule (it needs a real project), and a reservation dry run (it needs a Teamwork project).
 
+## Tapir 2.0.2: the live check of 01.12.2026
+
+The definitions synced from the 2.0.2 tag (2.0.1 and 2.0.2 added 47 commands), run on
+MCP-Test (Archicad 29 build 5101, stock Tapir 2.0.2). The model held no elements. What was found:
+
+- **Exclusive bounds:** from 2.0.2 Tapir's schemas say `"minimum": 0, "exclusiveMinimum": true`,
+  the draft-4 way. The validators here read that `true` as the number 1, so before the fix the
+  dry run refused a 0.2 m wall as "less than or equal to the minimum of True", and the gateway
+  would have refused the same values. The registry now rewrites such bounds as
+  `"exclusiveMinimum": 0`. Live: a 0.2 m wall passes the dry run and a 0 m wall is refused.
+- **All 47 new commands** answer `IsAddOnCommandAvailable` on 2.0.2, and Tapir reports 2.0.2,
+  so `create_elements` gives no out-of-date warning.
+- **New `create_elements` types:** angle_dimension, radial_dimension, picture (from a file path)
+  and change_marker (cloud only, linked to no Change) each placed once on the floor plan and read
+  back with their own types, then deleted. A circle created with `CreateCircles` reads back as
+  an `Arc`, and the radial dimension's host check accepted it.
+- **`GetPolygonVertexIdsOfElements`** is labelled 2.0.1 in the 2.0.2 definitions, but the 2.0.1
+  release does not have it, so the registry says 2.0.2.
+
+Not run: a change marker that creates a Change (a Change stays in the project), a picture
+from `imageData`, the new types in a section or worksheet, and the live suite's two snapshot
+tests (they need elements in the model).
+
+## Typed values and the new modify_elements types: the live check of 01.12.2026
+
+The branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir 2.0.2), on elements made
+for the check and deleted after it; the model held no elements before or after, and was not
+saved. What was found:
+
+- **Typed fallback:** on a hatch (outside the official read) General_Locked, the layer name
+  and the Element ID came back from `GetTypedPropertyValuesOfElements` as boolean and string
+  cells, the shape the official read gives a wall. Across all 1856 definitions on one hatch
+  the typed read answered 1827 and the text read answered one more: "Related Zone Category"
+  (Integer), which the text read gives as `0` and the typed read refuses with "The property
+  has no valid value for the element." Kept as it is: the typed answer is the truer one, so a
+  rule on that property sees `notEvaluated` on a hatch instead of 0.
+- **An unknown property id** fails the element's whole row in the typed command too, so the
+  unknown-id guard stays.
+- **Multi-choice:** MCP-Test has two multi-choice definitions, neither available on a wall,
+  so the wrapped shape of a chosen value was not seen live; the unwrapping follows the
+  official schema.
+- **Hatches, polylines, angle and radial dimensions:** a fill pen, a line pen, `smallArc`
+  and a prefix each read back as sent. The hatch's dry run warned that the pen switches off
+  its red RGB foreground, and after the commit the hatch had no `foregroundColor`.
+- **Radial dimension on a straight wall:** passes the dry run; Tapir refuses it at the
+  commit ("only a curved wall has a radius") and no dimension is left.
+- **Pictures:** without `replace_pictures` the commit skipped the picture with the reason;
+  with it, the picture came back under a new GUID, 2 x 2 m from 1 x 1 m with only the width
+  sent, on the same layer (48) and draw order (5), in no group; the same width again was
+  skipped as "nothing to change". `SetDetailsOfElements` on a picture: layer, story and ID
+  fail; a draw order answers success and changes nothing (5 stayed 5). So pictures refuse
+  all four.
+- **Curtain wall panels:** the owner lookup, the dry run ("2 (Distinct Panel)" to 1) and
+  the refusals work. **Archicad did not apply any class change:** on a curtain wall from
+  `CreateCurtainWalls` (25 panels of class 2, 5 of class 1), `ModifyCurtainWallPanels`
+  answered "Archicad accepted the change but did not apply the panel class." for 1 to 2 and
+  2 to 1, and the panels kept their class; a class outside 1 to 2 was refused by name.
+  `modify_elements` reports these under `failed`. Whether a hand-drawn curtain wall or
+  Archicad 30 behaves differently was not tried.
+
+Not run: a curtain wall drawn by hand, Archicad 30, a multi-choice value that is set, a
+picture or panel in Teamwork.
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

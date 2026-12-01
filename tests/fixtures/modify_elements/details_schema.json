@@ -1,5 +1,5 @@
 {
- "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls or hatches. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
+ "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails, PictureDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions, or pictures. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. PICTURE-1 and PICTURE-2 are 1 x 1 m pictures on layer 48 with draw order 5, as the picture placed on MCP-Test for the probe of 01.12.2026; their names and pixel sizes are placeholders. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
  "elements": {
   "WALL-1": {
    "type": "Wall",
@@ -454,6 +454,32 @@
       "y": 1
      }
     ],
+    "arcs": [],
+    "holes": [],
+    "contourPenIndex": 1,
+    "contourLineTypeId": {
+     "guid": "28A7C677-9234-418F-9E4D-D10C22581DF6"
+    },
+    "fillPenIndex": 1,
+    "fillBackgroundPenIndex": 0,
+    "fillId": {
+     "guid": "06F2E4EB-9150-43AE-93ED-618E14DE01BE"
+    },
+    "roomSpecial": -1,
+    "showArea": false,
+    "fillOrientation": {
+     "type": "Global",
+     "origin": {
+      "x": 0,
+      "y": 0
+     },
+     "matrix00": 1,
+     "matrix10": 0,
+     "matrix01": 0,
+     "matrix11": 1,
+     "innerRadius": 0
+    },
+    "fillCategory": "Drafting",
     "zCoordinate": 0
    }
   },
@@ -532,6 +558,387 @@
     "buildingMaterialId": {
      "guid": "B0000000-0000-0000-0000-0000000C0C0E"
     }
+   }
+  },
+  "POLYLINE-1": {
+   "type": "PolyLine",
+   "floorIndex": 0,
+   "layerIndex": 44,
+   "drawIndex": 6,
+   "id": "",
+   "details": {
+    "coordinates": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 2,
+      "y": 0
+     },
+     {
+      "x": 2,
+      "y": 1
+     }
+    ],
+    "arcs": [],
+    "roomSeparator": false,
+    "linePenIndex": 1,
+    "lineTypeId": {
+     "guid": "28A7C677-9234-418F-9E4D-D10C22581DF6"
+    },
+    "drawSegmentMode": "SegmentBySegment",
+    "startArrow": {
+     "visible": false
+    },
+    "endArrow": {
+     "visible": false
+    },
+    "zCoordinate": 0
+   }
+  },
+  "ANGLE-1": {
+   "type": "AngleDimension",
+   "floorIndex": 0,
+   "layerIndex": 44,
+   "drawIndex": 6,
+   "id": "",
+   "details": {
+    "firstLine": {
+     "begCoordinate": {
+      "x": 0,
+      "y": 0
+     },
+     "endCoordinate": {
+      "x": 1,
+      "y": 0
+     }
+    },
+    "secondLine": {
+     "begCoordinate": {
+      "x": 0,
+      "y": 0
+     },
+     "endCoordinate": {
+      "x": 0,
+      "y": 1
+     }
+    },
+    "arcPosition": {
+     "x": 0.5,
+     "y": 0.5
+    },
+    "arcCenter": {
+     "x": 0,
+     "y": 0
+    },
+    "radius": 0.7,
+    "measuredAngle": 1.5707963268,
+    "smallArc": false,
+    "pen": 1,
+    "textHeight": 2.5,
+    "textPen": 1,
+    "onlyDimensionText": false,
+    "textPosition": "Above",
+    "textDirection": "Parallel",
+    "witnessForm": "Small",
+    "witnessValue": 0,
+    "marker": {
+     "type": "SlashLine60",
+     "pen": 1,
+     "size": 2.0
+    },
+    "textBox": {
+     "textAngle": 0,
+     "opaque": false,
+     "frame": false,
+     "backgroundPen": -1,
+     "framePen": 1,
+     "justification": "Left",
+     "anchorRow": "First",
+     "anchorPoint": "Middle",
+     "anchorAtTextEnd": false,
+     "leaderPen": 1
+    }
+   }
+  },
+  "RADIAL-1": {
+   "type": "RadialDimension",
+   "floorIndex": 0,
+   "layerIndex": 44,
+   "drawIndex": 6,
+   "id": "",
+   "details": {
+    "basePoint": {
+     "x": 0,
+     "y": 0
+    },
+    "dimensionLineEnd": {
+     "x": 1,
+     "y": 0
+    },
+    "radius": 1.0,
+    "linePen": 1,
+    "marker": {
+     "type": "SlashLine60",
+     "pen": 1,
+     "size": 2.0
+    },
+    "textHeight": 2.5,
+    "textPen": 1,
+    "textPosition": "Above",
+    "textDirection": "Horizontal",
+    "textContent": "Measured",
+    "showOrigin": false,
+    "onlyDimensionText": false,
+    "prefix": "R",
+    "textBox": {
+     "textAngle": 0,
+     "opaque": false,
+     "frame": false,
+     "backgroundPen": -1,
+     "framePen": 1,
+     "justification": "Left",
+     "anchorRow": "First",
+     "anchorPoint": "Middle",
+     "anchorAtTextEnd": false,
+     "leaderPen": 1
+    }
+   }
+  },
+  "PANEL-1": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 0,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": false,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": 1,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
+   }
+  },
+  "PANEL-0": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": true,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": 0,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
+   }
+  },
+  "PANEL-C": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 4.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 4.5,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": false,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": -1,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
+   }
+  },
+  "PICTURE-1": {
+   "type": "Picture",
+   "floorIndex": 0,
+   "layerIndex": 48,
+   "drawIndex": 5,
+   "id": "",
+   "details": {
+    "name": "site-photo.png",
+    "mimeType": "image/png",
+    "box": {
+     "xMin": 0,
+     "yMin": 0,
+     "xMax": 1,
+     "yMax": 1
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    },
+    "width": 1,
+    "height": 1,
+    "pixelWidth": 800,
+    "pixelHeight": 800,
+    "angle": 0,
+    "mirrored": false,
+    "transparent": false,
+    "anchorPoint": "BottomLeft"
+   }
+  },
+  "PICTURE-2": {
+   "type": "Picture",
+   "floorIndex": 0,
+   "layerIndex": 48,
+   "drawIndex": 5,
+   "id": "",
+   "details": {
+    "name": "logo.png",
+    "mimeType": "image/png",
+    "box": {
+     "xMin": 2,
+     "yMin": 0,
+     "xMax": 3,
+     "yMax": 1
+    },
+    "position": {
+     "x": 2,
+     "y": 0
+    },
+    "width": 1,
+    "height": 1,
+    "pixelWidth": 800,
+    "pixelHeight": 800,
+    "angle": 0,
+    "mirrored": false,
+    "transparent": false,
+    "anchorPoint": "BottomLeft"
    }
   }
  }

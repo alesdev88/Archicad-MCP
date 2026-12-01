@@ -244,6 +244,30 @@ def _off_the_floor_plan(conn: ArchicadConnection, guids: list[str]) -> set[str] 
     return found
 
 
+def hierarchical_owners(conn: ArchicadConnection, guids: list[str]) -> dict[str, str]:
+    """guid -> the GUID of the root of the hierarchical element it is part of (a panel's
+    curtain wall), from Tapir GetHierarchicalElementOwners (1.7.3).
+
+    Only elements answered as a ChildElement are keyed; a main or single element, or one
+    answered with an error, is left out. {} without the command.
+    """
+    if not guids or not conn.tapir_command_available("GetHierarchicalElementOwners"):
+        return {}
+    owners: dict[str, str] = {}
+    for start in range(0, len(guids), PROPERTY_FETCH_CHUNK):
+        chunk = guids[start:start + PROPERTY_FETCH_CHUNK]
+        items = conn.tapir("GetHierarchicalElementOwners", {
+            "elements": element_payload(chunk), "ownerMode": "root",
+        }).get("owners", [])
+        for guid, item in zip(chunk, items):
+            if not isinstance(item, dict) or item.get("hierarchicalElementType") != "ChildElement":
+                continue
+            owner = (item.get("ownerElementId") or {}).get("guid")
+            if isinstance(owner, str) and owner:
+                owners[guid] = owner.upper()
+    return owners
+
+
 def refusals(conn: ArchicadConnection,
              guids: list[str]) -> tuple[dict[str, str], str | None]:
     """(guid -> why Archicad would refuse to change it, the active window type).

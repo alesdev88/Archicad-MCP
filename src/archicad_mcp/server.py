@@ -508,8 +508,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "electrical_device, electrical_circuit (Archicad 30); markers section, "
         "elevation, interior_elevation, detail_marker, worksheet_marker; hotlink_instance; 2D "
         "line, arc, circle, polyline, spline, hatch, hotspot, text, label, "
-        "keynote_label; dimension, level_dimension, wall_thickness_dimension, "
-        "section_dimension; "
+        "keynote_label, picture, change_marker; dimension, level_dimension, "
+        "wall_thickness_dimension, section_dimension, angle_dimension, radial_dimension; "
         "drawing (on a layout). Plurals and Tapir command names work too. Items use "
         "Tapir's field names and units (metres, radians): call with items=[] to get "
         "the item schema for a type, with notes on what the schema leaves out (which "
@@ -750,7 +750,20 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "Tapir newer than 1.8.0 so do stairs (ModifyStairs), railings (ModifyRailings), "
         "sections and elevations (ModifySections) and detail and worksheet markers "
         "(ModifyDetailMarkers); on those last two the reference ID shown in the marker is "
-        "reference_id, as id stays the Element ID. "
+        "reference_id, as id stays the Element ID. On Tapir 2.0.1 and newer so do "
+        "hatches (ModifyHatches), polylines (ModifyPolylines), angle and radial dimensions "
+        "(ModifyAngleDimensions, ModifyRadialDimensions from 2.0.2; settings only, never "
+        "the measured lines or arc), pictures (ModifyPictures) and curtain wall panels "
+        "(ModifyCurtainWallPanels: classIndex only, the panel class, 1 or more; a panel "
+        "takes its curtain wall's editability; live on Archicad 29 build 5101 with Tapir "
+        "2.0.2 Archicad applied no class change, which comes back under failed). A panel "
+        "or a picture takes no story, "
+        "layer, draw_order or id. Archicad cannot change a picture in place: a picture the "
+        "call changes is replaced by a new one with a new GUID, losing its labels, "
+        "dimensions, properties and classifications, so a commit replaces pictures only "
+        "with replace_pictures=true (without it they are skipped and the rest is sent); a "
+        "call that would change nothing on a picture is skipped either way, and "
+        "'replaced' lists each replaced picture's new GUID. "
         "Attribute fields (buildingMaterialId, compositeId, profileId, surfaceId, "
         "lineTypeId, sectionFillId, ...) take a name. Lengths in metres, angles in "
         "radians, text sizes in mm. Partial coordinates, dimensions and visibility "
@@ -772,8 +785,9 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         **_tool_meta("Modify elements", read_only=False, destructive=True))
     @_guarded
     def modify_elements(changes: list[dict], dry_run: bool = True,
-                        port: int | None = None) -> dict:
-        return _modify.modify_elements(_conn(port), changes, dry_run, records=records)
+                        replace_pictures: bool = False, port: int | None = None) -> dict:
+        return _modify.modify_elements(_conn(port), changes, dry_run, records=records,
+                                       replace_pictures=replace_pictures)
 
     from archicad_mcp.core import favorites as _favorites
 

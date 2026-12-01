@@ -121,8 +121,11 @@ class Cell:
 
 
 def _unwrap(value: Any) -> Any:
-    """Enum ids ({displayValue} / {nonLocalizedValue}) become strings."""
+    """Enum ids ({displayValue} / {nonLocalizedValue}, bare or wrapped in
+    {enumValueId: ...}) become strings."""
     if isinstance(value, dict):
+        if "enumValueId" in value:
+            return _unwrap(value["enumValueId"])
         for key in ("displayValue", "nonLocalizedValue"):
             if key in value:
                 return value[key]
