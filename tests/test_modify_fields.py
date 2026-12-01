@@ -41,8 +41,13 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
                                   "Worksheet", "Hatch", "PolyLine", "AngleDimension",
-                                  "RadialDimension"}
+                                  "RadialDimension", "CurtainWallPanel"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
+
+
+def test_a_panel_takes_only_its_class():
+    assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
+    assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
 
 
 def test_allowed_fields():

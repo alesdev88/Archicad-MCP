@@ -1,5 +1,5 @@
 {
- "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, hatches, polylines, angle or radial dimensions. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
+ "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
  "elements": {
   "WALL-1": {
    "type": "Wall",
@@ -704,6 +704,183 @@
      "anchorAtTextEnd": false,
      "leaderPen": 1
     }
+   }
+  },
+  "PANEL-1": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 0,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": false,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": 1,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
+   }
+  },
+  "PANEL-0": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 1.5,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": true,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": 0,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
+   }
+  },
+  "PANEL-C": {
+   "type": "CurtainWallPanel",
+   "floorIndex": 0,
+   "layerIndex": 54,
+   "drawIndex": 7,
+   "id": "",
+   "details": {
+    "homeStoryLevel": 0,
+    "polygonCoordinates": [
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 4.5,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "x": 4.5,
+      "y": 0,
+      "z": 3.0
+     },
+     {
+      "x": 3.0,
+      "y": 0,
+      "z": 3.0
+     }
+    ],
+    "isHidden": false,
+    "isDegenerate": false,
+    "segmentIndex": 0,
+    "className": "Glass",
+    "classIndex": -1,
+    "frames": [
+     {
+      "elementId": {
+       "guid": "FRAME-1"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-2"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-3"
+      }
+     },
+     {
+      "elementId": {
+       "guid": "FRAME-4"
+      }
+     }
+    ]
    }
   }
  }

@@ -2,6 +2,7 @@
 
 Layer answers are the ones recorded on MCP-Test (tests/fixtures/modify_elements).
 """
+import pytest
 from multiconn_archicad.errors import StandardAPIError
 
 from archicad_mcp.connection import ArchicadConnection
@@ -13,6 +14,7 @@ from archicad_mcp.core.editability import (
     NOT_FOUND,
     UNRESERVED,
     classify,
+    hierarchical_owners,
     lock_reasons,
     reason_text,
 )
@@ -128,6 +130,33 @@ def test_lock_reasons_stays_silent_when_the_lock_was_not_read():
     core = fb._fake(official_rows={"label-1": fb._REFUSED_ELEMENT}, version="1.8.0")
     reasons = lock_reasons(ArchicadConnection(19723, core=core), LABEL, {})
     assert reasons == {}
+
+
+def _owners_conn(available=True):
+    official = dict(api_replays.OFFICIAL)
+    official["API.IsAddOnCommandAvailable"] = {"available": available}
+    tapir = dict(api_replays.TAPIR)
+    tapir["GetHierarchicalElementOwners"] = {"owners": [
+        {"ownerElementId": {"guid": "cw-1"}, "hierarchicalElementType": "ChildElement"},
+        {"ownerElementId": {"guid": "CW-1"}, "hierarchicalElementType": "MainElement"},
+        {"ownerElementId": {"guid": "S"}, "hierarchicalElementType": "SingleElement"},
+        {"error": {"code": 1, "message": "Failed to get the owner"}}]}
+    core = FakeCore(official=official, tapir=tapir)
+    return ArchicadConnection(19723, core=core), core
+
+
+def test_hierarchical_owners_keys_only_child_elements_by_their_root():
+    conn, core = _owners_conn()
+    assert hierarchical_owners(conn, ["P", "CW-1", "S", "BAD"]) == {"P": "CW-1"}
+    [sent] = [p for name, p in core.calls if name == "GetHierarchicalElementOwners"]
+    assert sent["ownerMode"] == "root"
+
+
+@pytest.mark.parametrize("available, guids", [(False, ["P"]), (True, [])])
+def test_hierarchical_owners_without_the_command_or_elements_asks_nothing(available, guids):
+    conn, core = _owners_conn(available)
+    assert hierarchical_owners(conn, guids) == {}
+    assert "GetHierarchicalElementOwners" not in [name for name, _ in core.calls]
 
 
 def test_layer_table_from_recorded_answers():

@@ -52,6 +52,7 @@ TYPE_COMMANDS: dict[str, str] = {
     # Tapir 2.0.2.
     "Hatch": "ModifyHatches", "PolyLine": "ModifyPolylines",
     "AngleDimension": "ModifyAngleDimensions", "RadialDimension": "ModifyRadialDimensions",
+    "CurtainWallPanel": "ModifyCurtainWallPanels",
 }
 
 LIST_KEYS: dict[str, str] = {
@@ -67,6 +68,16 @@ LIST_KEYS: dict[str, str] = {
     "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
+    "ModifyCurtainWallPanels": "panelsWithDetails",
+}
+
+# The key a command's item names its element by, where it is not elementId.
+ID_KEYS: dict[str, str] = {"ModifyCurtainWallPanels": "panelId"}
+
+# Types whose story, layer, draw order and Element ID this tool refuses, and why.
+NO_COMMON_FIELDS: dict[str, str] = {
+    "CurtainWallPanel": ("a curtain wall panel belongs to its curtain wall: its story, layer, "
+                         "draw order and ID are the curtain wall's"),
 }
 
 # This tool's name -> the field Tapir takes. `id` is the Element ID on every element here
@@ -133,7 +144,7 @@ RELATIVE_Z_FIELDS: dict[str, frozenset[str]] = {
     "ModifyColumns": frozenset({"bottomOffset"}), "ModifyRailings": frozenset({"bottomOffset"}),
 }
 
-_NOT_SETTABLE = frozenset({"elementId", "floorIndex"})
+_NOT_SETTABLE = frozenset({"elementId", "panelId", "floorIndex"})
 
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
@@ -247,16 +258,17 @@ def _item_schema(command: str) -> dict:
     if command == "ModifyMeshes":
         item = item["properties"]["meshData"]
     item = copy.deepcopy(item)
-    item.get("properties", {}).pop("elementId", None)
+    id_key = ID_KEYS.get(command, "elementId")
+    item.get("properties", {}).pop(id_key, None)
     if "required" in item:
-        item["required"] = [r for r in item["required"] if r != "elementId"]
+        item["required"] = [r for r in item["required"] if r != id_key]
     for alias, wire in _ALIASES.get(command, {}).items():
         item["properties"][alias] = item["properties"].pop(wire)
     return item
 
 
 def item_schema(command: str) -> dict:
-    """The schema of one element's fields, without elementId; for ModifyMeshes
+    """The schema of one element's fields, without elementId (panelId); for ModifyMeshes
     the meshData schema, so flat fields validate the same way for every command."""
     return copy.deepcopy(_item_schema(command))
 
@@ -303,10 +315,16 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     `entry` its GetDetailsOfElements item, `tapir` the installed version.
     """
     details = entry.get("details") or {}
-    if field == "elementId":
-        return "the element is addressed by 'guid'; leave elementId out"
+    if field == "elementId" or field == ID_KEYS.get(command):
+        return f"the element is addressed by 'guid'; leave {field} out"
     if (command, field) in _REFUSED:
         return _REFUSED[(command, field)]
+    if (command, field) == ("ModifyCurtainWallPanels", "classIndex"):
+        if _number(fields.get(field)) and fields[field] < 1:
+            return ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "
+                    "customized one")
+        if details.get("classIndex") == 0:
+            return "this panel is deleted; assigning a class would bring it back"
     if command == "ModifyRoofs" and details.get("roofClass") == "SinglePlane":
         return "ModifyRoofs changes multi-plane roofs only; this is a single-plane roof"
     if (command, field) == ("ModifyMorphs", "rotationDegreesZ") \
@@ -386,6 +404,17 @@ def current_value(command: str, field: str, entry: dict):
         return [{"levelHeight": level.get("height"), "levelAngle": level.get("angle")}
                 for level in levels]
     return copy.deepcopy(details.get(_READ_KEYS.get((command, field), field)))
+
+
+def labelled(command: str, field: str, value, entry: dict):
+    """A current value with the name that says what it means, for the dry run: a panel's
+    class index with its class name ("1 (Glass)"), since no read lists the class names."""
+    if (command, field) == ("ModifyCurtainWallPanels", "classIndex") \
+            and isinstance(value, int) and not isinstance(value, bool):
+        name = (entry.get("details") or {}).get("className")
+        if name:
+            return f"{value} ({name})"
+    return value
 
 
 def expected_read(command: str, field: str, sent, entry: dict):
@@ -475,6 +504,10 @@ def side_effects(command: str, fields: dict, entry: dict,
                    "the step values: what it did not take comes back under not_applied")
     if command == "ModifyRailings" and "height" in fields:
         out.append("height applies to every segment of the railing")
+    if command == "ModifyCurtainWallPanels" and "classIndex" in fields \
+            and details.get("classIndex") == -1:
+        out.append("the panel's own settings are replaced by those of class "
+                   f"{fields['classIndex']}")
     return out
 
 

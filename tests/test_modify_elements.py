@@ -146,6 +146,101 @@ def test_a_dimension_line_cannot_be_moved():
     assert "ModifyAngleDimensions has no field 'firstLine'" in _reason(out, "ANGLE-1")
 
 
+# Curtain wall panels: PANEL-1 (class 1, Glass), PANEL-0 (deleted) and PANEL-C
+# (customized) belong to CW-1.
+
+def test_a_panel_class_plans_with_the_class_name():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-1", "classIndex": 2}])
+    assert _planned(out, "PANEL-1")["changes"]["classIndex"] == {"current": "1 (Glass)", "new": 2}
+    assert not _warnings(out, "PANEL-1")
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_panel_class_below_one_is_refused(value):
+    out = _dry(ModifyProject(), [{"guid": "PANEL-1", "classIndex": value}])
+    assert ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "
+            "customized one") in _reason(out, "PANEL-1")
+
+
+def test_a_deleted_panel_is_refused():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-0", "classIndex": 2}])
+    assert ("this panel is deleted; assigning a class would bring it back"
+            in _reason(out, "PANEL-0"))
+
+
+def test_a_customized_panel_warns():
+    out = _dry(ModifyProject(), [{"guid": "PANEL-C", "classIndex": 2}])
+    assert _planned(out, "PANEL-C")["changes"]["classIndex"]["new"] == 2
+    assert _warnings(out, "PANEL-C") == [
+        "the panel's own settings are replaced by those of class 2"]
+
+
+@pytest.mark.parametrize("field, value", [("layer", "Shell - General"), ("story", 1),
+                                          ("draw_order", 2), ("id", "P1")])
+def test_a_panel_refuses_the_common_fields(field, value):
+    out = _dry(ModifyProject(version="2.0.2"), [{"guid": "PANEL-1", field: value}])
+    assert _reason(out, "PANEL-1") == (
+        "a curtain wall panel belongs to its curtain wall: its story, layer, draw order and "
+        "ID are the curtain wall's")
+
+
+def test_a_panel_takes_its_curtain_walls_lock():                 # Review Focus 3
+    project = ModifyProject()
+    project.not_editable = {"CW-1"}
+    out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert _reason(out, "PANEL-1").startswith("its curtain wall CW-1: ")
+    assert out["planned_count"] == 0
+
+
+@pytest.mark.parametrize("state, words", [
+    ({"not_editable": {"CW-1"}}, "not editable"),
+    ({"not_editable": {"CW-1"}, "locked_layers": {54}}, "locked layer 'Shell - General'"),
+    ({"locked_property": {"CW-1"}}, "Edit > Locking"),
+    ({"elsewhere": {"CW-1"}}, "in another view's database"),
+])
+def test_a_panel_gets_the_reason_its_curtain_wall_gets(state, words):
+    project = ModifyProject()
+    for name, value in state.items():
+        setattr(project, name, value)
+    wall = _dry(project, [{"guid": "CW-1", "layer": "Finish - Floor"}])
+    panel = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert words in _reason(wall, "CW-1")
+    assert _reason(panel, "PANEL-1") == "its curtain wall CW-1: " + _reason(wall, "CW-1")
+
+
+def test_a_panel_beside_its_curtain_wall_shares_its_verdict():
+    project = ModifyProject()
+    project.not_editable = {"CW-1"}
+    out = _dry(project, [{"guid": "CW-1", "layer": "Finish - Floor"},
+                         {"guid": "PANEL-1", "classIndex": 2},
+                         {"guid": SLAB_B, "thickness": 0.25}])
+    assert _reason(out, "PANEL-1") == "its curtain wall CW-1: " + _reason(out, "CW-1")
+    assert [p["guid"] for p in out["planned"]] == [SLAB_B]
+
+
+def test_a_panel_without_an_owner_is_skipped():
+    no_owner = ModifyProject()
+    no_owner.owners = {}
+    no_command = ModifyProject()
+    no_command.missing_commands = {"GetHierarchicalElementOwners"}
+    for project in (no_owner, no_command):
+        out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
+        assert _reason(out, "PANEL-1") == (
+            "the curtain wall this panel belongs to could not be found")
+
+
+def test_only_panels_ask_for_their_curtain_wall():
+    project = ModifyProject()
+    _dry(project, [{"guid": SLAB_B, "thickness": 0.25}])
+    probed = [p["addOnCommandId"]["commandName"]
+              for p in project.sent("API.IsAddOnCommandAvailable")]
+    assert "GetHierarchicalElementOwners" not in probed
+    assert not project.sent("GetHierarchicalElementOwners")
+    _dry(project, [{"guid": SLAB_B, "thickness": 0.25}, {"guid": "PANEL-1", "classIndex": 2}])
+    assert project.sent("GetHierarchicalElementOwners") == [
+        {"elements": [{"elementId": {"guid": "PANEL-1"}}], "ownerMode": "root"}]
+
+
 def test_refusals_from_the_field_table():
     out = _dry(ModifyProject(), [
         {"guid": OBJECT, "offset": {"x": 1, "y": 0}},

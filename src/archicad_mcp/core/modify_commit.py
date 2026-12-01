@@ -64,9 +64,10 @@ def _setdetails_item(p: Planned) -> dict:
 
 
 def _modify_item(p: Planned) -> dict:
+    element = {mf.ID_KEYS.get(p.command, "elementId"): {"guid": p.guid}}
     if p.command == "ModifyMeshes":
-        return {"elementId": {"guid": p.guid}, "meshData": p.item}
-    return {"elementId": {"guid": p.guid}, **mf.wire_item(p.command, p.item)}
+        return {**element, "meshData": p.item}
+    return {**element, **mf.wire_item(p.command, p.item)}
 
 
 def _command_of(p: Planned, name: str) -> str | None:

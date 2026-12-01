@@ -235,6 +235,25 @@ def test_each_2d_command_reads_back():
             "ModifyRadialDimensions"} <= set(project.command_names())
 
 
+def test_a_panel_class_is_sent_as_panel_id_and_read_back():
+    project = ModifyProject()
+    out = _commit(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert project.sent("ModifyCurtainWallPanels") == [
+        {"panelsWithDetails": [{"panelId": {"guid": "PANEL-1"}, "classIndex": 2}]}]
+    assert out == {"dry_run": False, "requested": 1, "modified": 1}
+    assert project.elements["PANEL-1"]["details"]["classIndex"] == 2
+
+
+def test_a_panel_class_archicad_refused_is_reported():
+    project = ModifyProject()
+    project.fail = {("ModifyCurtainWallPanels", "PANEL-1"): {"code": 1, "message": "no"}}
+    out = _commit(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert out["modified"] == 0
+    assert out["failed"] == [{"code": 1, "message": "no", "count": 1, "sample": [
+        {"guid": "PANEL-1", "command": "ModifyCurtainWallPanels"}]}]
+    assert project.elements["PANEL-1"]["details"]["classIndex"] == 1
+
+
 def test_commit_with_everything_skipped_sends_nothing():
     project = ModifyProject()
     out = _commit(project, [{"guid": "NOPE", "layer": "Finish - Floor"}])

@@ -29,6 +29,7 @@ from archicad_mcp.core.editability import (
     NOT_FOUND,
     add_elsewhere,
     classify,
+    hierarchical_owners,
     lock_reasons,
     reason_text,
 )
@@ -244,6 +245,8 @@ def _shown_pair(current, new, given) -> tuple:
 
 def _plan_common(p: Planned, fields: dict, ctx: _Context) -> None:
     entry = p.entry
+    if p.type in mf.NO_COMMON_FIELDS and {"story", "layer", "draw_order", "id"} & set(fields):
+        raise _Skip(mf.NO_COMMON_FIELDS[p.type])
     if "story" in fields:
         if p.type in mf.HOSTED_TYPES:
             raise _Skip(f"a {p.type} lives in its host's story; change the host's "
@@ -309,6 +312,7 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         # sent, completed, so it compares with the current value.
         new = shown if isinstance(shown, str) and shown is value else sent
         current, new = _shown_pair(current, new, value)
+        current = mf.labelled(command, name, current, p.entry)
         p.display[name] = {"current": _shown_current(name, current, ctx),
                            "new": mf.summarize(new)}
         if mf.compared(command, name):
@@ -375,6 +379,39 @@ def _groups(conn: ArchicadConnection, guids: list[str]) -> dict[str, str]:
     return out
 
 
+NO_OWNER = "the curtain wall this panel belongs to could not be found"
+
+
+def _judged(conn: ArchicadConnection, guids: list[str],
+            entries: dict[str, dict]) -> tuple[dict[str, str], dict[str, dict]]:
+    """(GUID -> the GUID whose editability decides it, the details of every such GUID).
+
+    ModifyCurtainWallPanels writes a panel through its curtain wall, so a panel is judged
+    by its curtain wall, read here when the call did not name it; a panel whose curtain
+    wall cannot be found is left out. Every other element is judged by itself.
+    """
+    panels = {g for g in guids if (entries.get(g) or {}).get("type") == "CurtainWallPanel"}
+    owners = hierarchical_owners(conn, [g for g in guids if g in panels])
+    judged = {g: owners.get(g, g) for g in guids if g not in panels or g in owners}
+    unread = [o for o in dict.fromkeys(owners.values()) if o not in entries]
+    return judged, {**entries, **(_read_details(conn, unread) if unread else {})}
+
+
+def _refused(guid: str, kinds: dict[str, str], known: dict[str, dict],
+             locks: dict[str, str], window: str | None) -> str | None:
+    """Why Archicad would refuse to change `guid`, or None."""
+    kind = kinds.get(guid)
+    if guid not in known or kind == NOT_FOUND:
+        return reason_text(NOT_FOUND, window)
+    if kind not in (None, LOCKED):
+        return reason_text(kind, window)
+    if guid in locks:
+        return locks[guid]
+    if kind == LOCKED:
+        return reason_text(LOCKED, window)
+    return None
+
+
 def plan_changes(conn: ArchicadConnection, changes,
                  records: PartRecords | None = None) -> Plan | dict:
     """Read, resolve and check every change; nothing is written.
@@ -407,29 +444,29 @@ def plan_changes(conn: ArchicadConnection, changes,
             return {"error": resolved}
         changes, placed = resolved
         by_guid, conflicts = _merge_changes(changes)
-    kinds, window = classify(conn, guids)
+    judged, known = _judged(conn, guids, entries)
+    targets = list(dict.fromkeys(judged.values()))
+    kinds, window = classify(conn, targets)
     # From the floor plan the details read finds other views' elements too.
-    window = add_elsewhere(conn, [g for g in guids if g in entries and g not in kinds],
+    window = add_elsewhere(conn, [t for t in targets if t in known and t not in kinds],
                            kinds, window)
     plan.window = window
     plan.stories = conn.tapir("GetStories").get("stories", [])
     ctx = _Context(conn, plan.stories, layer_table(conn), tapir)
-    lockable = {g: entries[g] for g in guids
-                if g in entries and kinds.get(g) in (None, LOCKED)}
+    lockable = {t: known[t] for t in targets
+                if t in known and kinds.get(t) in (None, LOCKED)}
     locks = lock_reasons(conn, lockable, ctx.layers) if lockable else {}
 
     typed_fields: dict[str, dict] = {}
     for guid in guids:
         fields = by_guid[guid]
-        kind = kinds.get(guid)
-        if guid not in entries or kind == NOT_FOUND:
-            plan.skipped[guid] = reason_text(NOT_FOUND, window)
-        elif kind not in (None, LOCKED):
-            plan.skipped[guid] = reason_text(kind, window)
-        elif guid in locks:
-            plan.skipped[guid] = locks[guid]
-        elif kind == LOCKED:
-            plan.skipped[guid] = reason_text(LOCKED, window)
+        target = judged.get(guid)
+        refused = None if target is None else _refused(target, kinds, known, locks, window)
+        if target is None:
+            plan.skipped[guid] = NO_OWNER
+        elif refused is not None:
+            plan.skipped[guid] = (refused if target == guid
+                                  else f"its curtain wall {target}: {refused}")
         elif guid in conflicts:
             plan.skipped[guid] = conflicts[guid]
         elif not set(fields) - {"keep_elevation"}:

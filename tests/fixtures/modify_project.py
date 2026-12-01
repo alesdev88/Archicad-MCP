@@ -34,7 +34,10 @@ LIST_KEYS = {
     "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
+    "ModifyCurtainWallPanels": "panelsWithDetails",
 }
+# The key an item names its element by, where it is not elementId.
+ID_KEYS = {"ModifyCurtainWallPanels": "panelId"}
 
 
 class ModifyProject:
@@ -78,6 +81,10 @@ class ModifyProject:
         # the active database does not list them (write test on MCP-Test,
         # 19.10.2026, where MoveElements answered success and moved nothing).
         self.elsewhere: set[str] = set()
+        # GetHierarchicalElementOwners: element -> its root owner (a ChildElement);
+        # every other element is answered as a SingleElement owning itself.
+        self.owners: dict[str, str] = {"PANEL-1": "CW-1", "PANEL-0": "CW-1",
+                                       "PANEL-C": "CW-1"}
         self.stories = load("stories.json")
         self.attributes: dict[str, list[dict]] = {
             "Composite": [
@@ -173,6 +180,18 @@ class ModifyProject:
                           if group == item["groupId"]["guid"]]}
             for item in p["groups"]]}
 
+    def hierarchical_owners(self, p):
+        out = []
+        for e in p["elements"]:
+            guid = e["elementId"]["guid"]
+            if guid in self.owners:
+                out.append({"ownerElementId": {"guid": self.owners[guid]},
+                            "hierarchicalElementType": "ChildElement"})
+            else:
+                out.append({"ownerElementId": {"guid": guid},
+                            "hierarchicalElementType": "SingleElement"})
+        return {"owners": out}
+
     def command_available(self, p):
         name = p["addOnCommandId"]["commandName"]
         return {"available": self.tapir and name not in self.missing_commands}
@@ -206,6 +225,7 @@ class ModifyProject:
             "GetGroupsOfElements": self.groups_of,
             "GetElementsOfGroups": self.elements_of_groups,
             "GetSuspendGroupsMode": lambda p: {"suspendGroups": self.suspend},
+            "GetHierarchicalElementOwners": self.hierarchical_owners,
         }
 
     def connect(self) -> ArchicadConnection:
@@ -302,13 +322,15 @@ class ModifyProject:
                 self.elements[mate].update(copy.deepcopy(patch))
 
     def modify(self, command: str, list_key: str):
+        id_key = ID_KEYS.get(command, "elementId")
+
         def handler(p):
             self._raise_if(command)
             results = []
             for item in p[list_key]:
-                guid = item["elementId"]["guid"]
+                guid = item[id_key]["guid"]
                 fields = item.get("meshData") if "meshData" in item else \
-                    {k: v for k, v in item.items() if k != "elementId"}
+                    {k: v for k, v in item.items() if k != id_key}
                 if (command, guid) in self.fail:
                     results.append({"success": False, "error": self.fail[(command, guid)]})
                     continue
