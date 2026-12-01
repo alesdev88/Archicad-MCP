@@ -94,7 +94,10 @@ also changes hatches, polylines, angle dimensions, pictures and curtain wall
 panels, and on 2.0.2 radial dimensions. A dimension changes its settings only,
 never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
 the panel class (1 or more; the dry run shows the current `className` beside it),
-and is judged by its curtain wall's editability. Panels and pictures take no
+and is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
+answers that Archicad accepted the change but did not apply it, and the commit
+lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
 story, layer, draw order or `id`. Archicad cannot change a picture in place: it
 replaces it with a new one with a new GUID, and the labels, dimensions,
 properties and classifications of the old one are lost. A commit therefore
