@@ -63,10 +63,14 @@ A property the official API cannot read (a 2D element such as a label, a
 sub-element such as a stair tread or a curtain wall panel, or a property
 definition it does not support) comes through Tapir 2.0.0 or newer.
 Without it the value is `null` and `unreadable` gives the reason under the
-address you used; an unread layer appears under `layer`. Tapir answers in text,
-which the server converts by the definition's type: an enumeration comes as its
-display text, and General Parameters / Layer as the layer's index, not its
-name.
+address you used; an unread layer appears under `layer`. On Tapir 2.0.1 or
+newer Tapir answers typed values in the official API's shape (an option set as
+its id, lengths and areas in SI units), so the value is the same whichever read
+gave it. On Tapir 2.0.0, and for Guid-valued properties on any version, Tapir
+answers in text, which the server converts by the definition's type: an
+enumeration comes as its display text, and General Parameters / Layer as the
+layer's index, not its name. A multi-choice value is a list of option names
+either way.
 
 ## Writing
 

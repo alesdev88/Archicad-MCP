@@ -89,7 +89,19 @@ On a Tapir newer than 1.8.0 it also changes stairs and railings, and the name an
 reference ID of sections, elevations and detail and worksheet markers, and a
 marker's clip polygon. `id` stays the Element ID everywhere, so the reference ID in
 the marker is `reference_id`. Archicad solves a stair again after a change and may
-adjust the step values, which show up under `not_applied`. MEP elements stay in the
+adjust the step values, which show up under `not_applied`. On Tapir 2.0.1 or newer it
+also changes hatches, polylines, angle dimensions, pictures and curtain wall
+panels, and on 2.0.2 radial dimensions. A dimension changes its settings only,
+never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
+the panel class (1 or more; the dry run shows the current `className` beside it),
+and is judged by its curtain wall's editability. Panels and pictures take no
+story, layer, draw order or `id`. Archicad cannot change a picture in place: it
+replaces it with a new one with a new GUID, and the labels, dimensions,
+properties and classifications of the old one are lost, even when nothing
+changed. A commit therefore replaces pictures only with `replace_pictures=true`;
+without it they are skipped with the reason and the other changes go ahead. The
+dry run warns about each picture, and `replaced` in the result lists `guid` and
+`new_guid` of every picture replaced. MEP elements stay in the
 gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
 command from the type.
 

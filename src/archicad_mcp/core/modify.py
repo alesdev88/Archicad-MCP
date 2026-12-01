@@ -1,5 +1,5 @@
 """Change existing elements: Tapir SetDetailsOfElements (story, layer, draw
-order) and the 13 Modify commands, dry run by default.
+order) and the Modify commands (core.modify_fields.LIST_KEYS), dry run by default.
 
 The raw commands hide traps a caller cannot see from their schemas (read in
 the Tapir source, 1.5.9 to 1.7.1; core.modify_fields has the tables): absolute
