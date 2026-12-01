@@ -85,6 +85,8 @@ NOT_READ_WRITE = "; property writes go through the official API, so it cannot be
 # gate is on useSIUnits, which Tapir's GetPropertyValuesOfElements takes since
 # 2.0.0; includeAvailability is older.
 TAPIR_VALUE_FALLBACK_SINCE = (2, 0, 0)
+# Tapir 2.0.1 answers the official PropertyValueDetails shape directly.
+TYPED_VALUES = "GetTypedPropertyValuesOfElements"
 NOT_READ_UNKNOWN_ID = "the property id is not among the project's definitions"
 NOT_READ_TAPIR_ELEMENT = "Tapir could not read this element either: "
 
@@ -357,6 +359,22 @@ def tapir_cell(raw: dict, definition: dict) -> dict:
     return {"status": "normal", "type": cell_type, "value": values, "via": "tapir"}
 
 
+def _typed_cell(raw: object) -> dict | None:
+    """The cell for one item of Tapir's typed answer, or None when it is not
+    usable (the gap is then left for _mark_silent)."""
+    if not isinstance(raw, dict):
+        return None
+    if "error" in raw:
+        return {"status": "notEvaluated", "via": "tapir"}
+    detail = raw.get("propertyValue")
+    if not isinstance(detail, dict) or not isinstance(detail.get("status"), str):
+        return None
+    if detail["status"] == "normal" and not (
+            isinstance(detail.get("type"), str) and "value" in detail):
+        return None
+    return {**detail, "via": "tapir"}
+
+
 def _error_code(item: dict) -> int | None:
     return (item.get("error") or {}).get("code")
 
@@ -413,14 +431,21 @@ def _fill_from_tapir(conn, chunk: list[str], out: dict[str, dict[str, dict]],
                      names: list[str], ids: dict[str, dict],
                      definitions: dict[str, dict] | str | None,
                      report: dict | None) -> dict[str, dict] | str | None:
-    """Fill this chunk's notRead cells from one Tapir GetPropertyValuesOfElements.
+    """Fill this chunk's notRead cells from Tapir.
+
+    With Tapir 2.0.1's GetTypedPropertyValuesOfElements, every property that is
+    not Guid-valued is read typed (the official shape, taken as it comes); the
+    rest, and all of them without that command, go through one text
+    GetPropertyValuesOfElements parsed by tapir_cell. Each call sends only the
+    elements with a gap on one of its properties, and only those properties.
 
     `definitions` is None until a chunk first has a gap; then the gate and
     GetAllProperties are asked once, and the result (see _tapir_definitions)
     is returned for the following chunks. A gap whose id is not among the
     definitions is marked NOT_READ_UNKNOWN_ID and never sent, because one
     unknown id fails every element of a Tapir call. Only elements with a gap
-    on a sendable property, and only properties with such a gap, are sent.
+    on a sendable property, and only properties with such a gap, are sent
+    (see above).
     A cell the official read answered is never replaced. With the gate
     closed a gap keeps its reason. With it open, a gap Tapir gave no value
     for (the definitions or the value call failed, or the answer was short
@@ -452,40 +477,63 @@ def _fill_from_tapir(conn, chunk: list[str], out: dict[str, dict[str, dict]],
     gaps = {guid: gap for guid, gap in gaps.items() if gap}
     if not gaps:
         return definitions
-    elements = list(gaps)
-    sent = [n for n in names if any(n in gap for gap in gaps.values())]
+    typed_ok = conn.tapir_command_available(TYPED_VALUES)
+    typed_names, text_names = [], []
+    for name in names:
+        if not any(name in gap for gap in gaps.values()):
+            continue
+        is_guid = definition_of(name).get("propertyValueType") == "Guid"
+        (text_names if is_guid or not typed_ok else typed_names).append(name)
+
+    def elements_with_gap(call_names: list[str]) -> list[str]:
+        return [g for g, gap in gaps.items() if any(n in gap for n in call_names)]
+
+    def read(command: str, call_names: list[str], extra: dict, cell_of) -> None:
+        """One Tapir call for `call_names`; fills those names' gaps."""
+        if not call_names:
+            return
+        elements = elements_with_gap(call_names)
+        try:
+            response = conn.tapir(command, {
+                "elements": element_payload(elements),
+                "properties": [{"propertyId": ids[n]} for n in call_names],
+                **extra,
+            })
+        except APIErrorBase:
+            return
+        rows = response.get("propertyValuesForElements")
+        for guid, row in zip(elements, rows if isinstance(rows, list) else []):
+            if not isinstance(row, dict):
+                continue
+            cells = out[guid]
+            error = row.get("error")
+            if isinstance(error, dict):
+                reason = NOT_READ_TAPIR_ELEMENT + str(error.get("message") or "")
+                for name in call_names:
+                    if name in gaps[guid]:
+                        cells[name] = _not_read(reason)
+                continue
+            items = row.get("propertyValues")
+            for name, item in zip(call_names, items if isinstance(items, list) else []):
+                if name not in gaps[guid] or not isinstance(item, dict):
+                    continue
+                cell = cell_of(name, item)
+                if cell is not None:
+                    cells[name] = cell
+
+    def text_cell(name: str, item: dict) -> dict | None:
+        if "error" not in item and not isinstance(item.get("propertyValue", {}), dict):
+            return None
+        return tapir_cell(item, definition_of(name))
 
     if report is not None:
-        report["tapir_elements"] += len(elements)
-    try:
-        response = conn.tapir("GetPropertyValuesOfElements", {
-            "elements": element_payload(elements),
-            "properties": [{"propertyId": ids[n]} for n in sent],
-            "includeAvailability": True,
-            "useSIUnits": True,
-        })
-    except APIErrorBase:
-        _mark_silent(out, gaps)
-        return definitions
-
-    rows = response.get("propertyValuesForElements")
-    for guid, row in zip(elements, rows if isinstance(rows, list) else []):
-        if not isinstance(row, dict):
-            continue
-        cells = out[guid]
-        error = row.get("error")
-        if isinstance(error, dict):
-            reason = NOT_READ_TAPIR_ELEMENT + str(error.get("message") or "")
-            for name in gaps[guid]:
-                cells[name] = _not_read(reason)
-            continue
-        items = row.get("propertyValues")
-        for name, item in zip(sent, items if isinstance(items, list) else []):
-            if name not in gaps[guid] or not isinstance(item, dict):
-                continue
-            if "error" not in item and not isinstance(item.get("propertyValue", {}), dict):
-                continue
-            cells[name] = tapir_cell(item, definition_of(name))
+        report["tapir_elements"] += len(set(elements_with_gap(typed_names))
+                                        | set(elements_with_gap(text_names)))
+    # The typed call takes no includeAvailability or useSIUnits: it answers
+    # values in SI units, with options as EnumValueId.
+    read(TYPED_VALUES, typed_names, {}, lambda name, item: _typed_cell(item))
+    read("GetPropertyValuesOfElements", text_names,
+         {"includeAvailability": True, "useSIUnits": True}, text_cell)
     _mark_silent(out, gaps)
     return definitions
 
