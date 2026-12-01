@@ -440,6 +440,17 @@ def test_a_typed_row_error_names_tapirs_message():
         "reason": extract.NOT_READ_TAPIR_ELEMENT + "Failed to get property values for element"}
 
 
+def test_a_text_row_error_leaves_the_typed_cells_of_the_same_element():
+    answer = {"propertyValuesForElements": [_TAPIR_ELEMENT_ERROR]}
+    core = _fake(typed=True, values=answer)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked", "X/Owner"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == _LOCKED_TYPED
+    assert cells["label-1"]["X/Owner"] == {
+        "status": "notRead",
+        "reason": extract.NOT_READ_TAPIR_ELEMENT + "Failed to get property values for element"}
+
+
 def test_the_report_counts_an_element_once_across_both_calls():
     rows = {"label-1": _REFUSED_ELEMENT,
             "w-1": {"propertyValues": [_ANSWERED, _REFUSED_DEFINITION]}}

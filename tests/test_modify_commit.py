@@ -314,6 +314,33 @@ def test_a_replaced_picture_is_read_back_under_its_new_guid():
         PICTURE_REPLACED + "; replace_pictures=true is given, so the commit replaces it")
 
 
+def test_an_unchanged_picture_is_skipped_not_replaced():
+    project = ModifyProject()
+    width = project.elements["PICTURE-1"]["details"]["width"]
+    out = _replace(project, [{"guid": "PICTURE-1", "width": width}])
+    assert _reason(out, "PICTURE-1") == (
+        "nothing to change: every field already has this value, and ModifyPictures would "
+        "replace the picture anyway")
+    assert out["modified"] == 0 and "replaced" not in out and "warnings" not in out
+    assert not [n for n in project.command_names() if n.startswith(WRITES)]
+    assert "PICTURE-1" in project.elements
+
+
+@pytest.mark.parametrize("when, said", [
+    ("raise_after", "the picture no longer reads under its GUID: Archicad may have replaced "
+                    "it under a new GUID it did not report; find it before retrying"),
+    ("raise_on", "the read shows it did not land"),
+])
+def test_a_picture_change_that_stopped_says_what_the_read_found(when, said):
+    project = ModifyProject()
+    setattr(project, when, {"ModifyPictures"})
+    out = _replace(project, [{"guid": "PICTURE-1", "width": 2.0}])
+    assert out["modified"] == 0 and "replaced" not in out
+    assert out["not_sent"] == [{
+        "reason": "ModifyPictures stopped before Archicad answered (ModifyPictures timed "
+                  "out), and " + said, "count": 1, "guids": ["PICTURE-1"]}]
+
+
 def test_a_replaced_picture_is_judged_by_what_its_new_guid_reads():
     project = ModifyProject()
     project._WRITE_KEYS = {("ModifyPictures", "width"): "elsewhere"}
@@ -349,6 +376,19 @@ def test_a_picture_archicad_did_not_answer_for_is_a_failure():
     assert out["failed"] == [{"code": None, "message": "Archicad returned no result for it",
                               "count": 1, "sample": [
                                   {"guid": "PICTURE-2", "command": "ModifyPictures"}]}]
+
+
+def test_a_picture_answered_with_a_malformed_element_id_is_a_failure():
+    project = ModifyProject()
+    conn = project.connect()
+    project.core.tapir_responses["ModifyPictures"] = lambda p: {"elements": [
+        {"elementId": "PICTURE-1-NEW"}]}
+    out = modify_elements(conn, [{"guid": "PICTURE-1", "width": 2.0}],
+                          dry_run=False, replace_pictures=True)
+    assert "replaced" not in out
+    assert out["failed"] == [{"code": None, "message": "Archicad returned no result for it",
+                              "count": 1, "sample": [
+                                  {"guid": "PICTURE-1", "command": "ModifyPictures"}]}]
 
 
 def test_a_picture_answered_under_its_own_guid_is_not_listed_as_replaced():

@@ -523,7 +523,26 @@ def side_effects(command: str, fields: dict, entry: dict,
             and details.get("classIndex") == -1:
         out.append("the panel's own settings are replaced by those of class "
                    f"{fields['classIndex']}")
+    if command == "ModifyHatches":
+        for pen, colour, side in _HATCH_PEN_COLOURS:
+            rgb = details.get(colour)
+            if pen in fields and colour not in fields and isinstance(rgb, dict):
+                out.append(f"switches off the hatch's RGB {side} colour ({_rgb(rgb)}); "
+                           f"give {colour} to keep it")
     return out
+
+
+# A hatch's fill pens and the RGB colours over them: ModifyHatches switches the colour off
+# when the pen is sent without it (the bundled schema says so), and HatchDetails shows
+# the colour only while it overrides the pen.
+_HATCH_PEN_COLOURS = (("fillPenIndex", "foregroundColor", "foreground"),
+                      ("fillBackgroundPenIndex", "backgroundColor", "background"))
+
+
+def _rgb(colour: dict) -> str:
+    """A ColorRGB as 'red, green, blue', each 0 to 1."""
+    return ", ".join(f"{colour[k]:g}" if _number(colour.get(k)) else str(colour.get(k))
+                     for k in ("red", "green", "blue"))
 
 
 def summarize(value):

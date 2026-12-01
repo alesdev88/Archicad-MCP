@@ -113,7 +113,8 @@ class _Run:
             return False
         if command not in mf.ELEMENT_ANSWERS:
             return outcome.get("success") is True
-        new = (outcome.get("elementId") or {}).get("guid")
+        element = outcome.get("elementId")
+        new = element.get("guid") if isinstance(element, dict) else None
         if not isinstance(new, str) or not new:
             return False
         if new.upper() != p.guid.upper():
@@ -305,10 +306,14 @@ def _judge(run: _Run, p: Planned, read: dict, levels: dict[int, float],
         if (p.guid, command) in run.failed_by:
             continue                       # in `failed` already
         if (p.guid, command) in run.unanswered:
+            # A picture that no longer reads may have been replaced before the stop.
+            found = ("the picture no longer reads under its GUID: Archicad may have "
+                     "replaced it under a new GUID it did not report; find it before "
+                     "retrying" if not read and command in mf.ELEMENT_ANSWERS
+                     else "the read shows it did not land")
             run.not_sent.setdefault(p.guid, (
                 f"{command} stopped before Archicad answered "
-                f"({error_fields(run.stopped)['message']}), and the read shows it did "
-                "not land"))
+                f"({error_fields(run.stopped)['message']}), and {found}"))
             continue
         verdict.not_applied.setdefault(name, []).append(
             {"guid": p.guid, "sent": expected, "read": mf.summarize(actual)})

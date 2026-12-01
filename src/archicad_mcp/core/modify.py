@@ -291,6 +291,10 @@ def _plan_common(p: Planned, fields: dict, ctx: _Context) -> None:
         p.expected["id"] = p.element_id
 
 
+PICTURE_UNCHANGED = ("nothing to change: every field already has this value, and "
+                     "ModifyPictures would replace the picture anyway")
+
+
 def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
     command = mf.TYPE_COMMANDS.get(p.type)
     if command is None:
@@ -326,6 +330,12 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         since = build_registry()[command].version
         raise _Skip(f"the installed Tapir ({_version_text(ctx.tapir)}) has no {command}; "
                     f"it arrived in Tapir {since}")
+    # ModifyPictures replaces the picture even when nothing changes, so a change the
+    # read-back would find landed already is not sent.
+    if command in mf.ELEMENT_ANSWERS and set(p.item) <= set(p.expected) and all(
+            mf.values_match(expected, mf.current_value(command, name, p.entry))
+            for name, expected in p.expected.items()):
+        raise _Skip(PICTURE_UNCHANGED)
     p.command = command
 
 

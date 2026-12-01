@@ -97,11 +97,13 @@ the panel class (1 or more; the dry run shows the current `className` beside it)
 and is judged by its curtain wall's editability. Panels and pictures take no
 story, layer, draw order or `id`. Archicad cannot change a picture in place: it
 replaces it with a new one with a new GUID, and the labels, dimensions,
-properties and classifications of the old one are lost, even when nothing
-changed. A commit therefore replaces pictures only with `replace_pictures=true`;
-without it they are skipped with the reason and the other changes go ahead. The
-dry run warns about each picture, and `replaced` in the result lists `guid` and
-`new_guid` of every picture replaced. MEP elements stay in the
+properties and classifications of the old one are lost. A commit therefore
+replaces a picture the call changes only with `replace_pictures=true`; without
+it the picture is skipped with the reason and the other changes go ahead. A call
+that would change nothing on a picture (every field given already has that
+value) is skipped either way, since Archicad would replace the picture all the
+same. The dry run warns about each picture, and `replaced` in the result lists
+`guid` and `new_guid` of every picture replaced. MEP elements stay in the
 gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
 command from the type.
 

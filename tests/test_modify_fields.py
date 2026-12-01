@@ -267,3 +267,29 @@ def test_height_on_a_wall_linked_to_a_story_warns_that_it_unlinks_it():
     linked = dict(WALL, details=dict(WALL["details"], relativeTopStory=1))
     assert any("relativeTopStory" in w
                for w in side_effects("ModifyWalls", {"height": 3.0}, linked))
+
+
+# A hatch's RGB fill colours show in its details only while they override the pen.
+HATCH = D["HATCH-1"]
+RED = {"red": 1, "green": 0.5, "blue": 0}
+
+
+@pytest.mark.parametrize("pen, colour, words", [
+    ("fillPenIndex", "foregroundColor", "foreground colour"),
+    ("fillBackgroundPenIndex", "backgroundColor", "background colour"),
+])
+def test_a_hatch_pen_warns_that_it_switches_off_the_rgb_colour(pen, colour, words):
+    coloured = dict(HATCH, details=dict(HATCH["details"], **{colour: RED}))
+    assert side_effects("ModifyHatches", {pen: 5}, coloured) == [
+        f"switches off the hatch's RGB {words} (1, 0.5, 0); give {colour} to keep it"]
+
+
+def test_a_hatch_pen_says_nothing_when_the_colour_is_given_or_there_is_none():
+    coloured = dict(HATCH, details=dict(HATCH["details"], foregroundColor=RED,
+                                        backgroundColor=RED))
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5, "foregroundColor": RED,
+                                              "fillBackgroundPenIndex": 0,
+                                              "backgroundColor": RED}, coloured)
+    assert "foregroundColor" not in HATCH["details"]
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5,
+                                              "fillBackgroundPenIndex": 0}, HATCH)

@@ -63,6 +63,7 @@ class ModifyProject:
         self.fail: dict[tuple[str, str], dict] = {}  # (command, GUID) -> error
         self.partial: set[str] = set()              # applied, then answered failure
         self.raise_on: set[str] = set()             # commands that raise
+        self.raise_after: set[str] = set()          # commands that act, then raise
         self.mate_changes: dict[str, dict] = {}     # group mate -> entry keys a Modify sets
         self.dead_after: str | None = None          # this command, and every call after it, raises
         self._dead = False
@@ -256,8 +257,8 @@ class ModifyProject:
 
     # ---------- write handlers ----------
 
-    def _raise_if(self, command: str) -> None:
-        if command in self.raise_on:
+    def _raise_if(self, command: str, after: bool = False) -> None:
+        if command in (self.raise_after if after else self.raise_on):
             raise TapirCommandError(message=f"{command} timed out", code=None)
 
     def _level(self, index) -> float:
@@ -360,6 +361,7 @@ class ModifyProject:
             new = f"{guid}-NEW"
             self.elements[new] = self.elements.pop(guid)
             out.append({"elementId": {"guid": new}})
+        self._raise_if("ModifyPictures", after=True)
         return {"elements": out}
 
     def move(self, p):
