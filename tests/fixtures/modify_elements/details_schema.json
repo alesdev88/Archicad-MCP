@@ -1,5 +1,5 @@
 {
- "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
+ "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails, PictureDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions, or pictures. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. PICTURE-1 and PICTURE-2 are 1 x 1 m pictures on layer 48 with draw order 5, as the picture placed on MCP-Test for the probe of 01.12.2026; their names and pixel sizes are placeholders. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
  "elements": {
   "WALL-1": {
    "type": "Wall",
@@ -881,6 +881,64 @@
       }
      }
     ]
+   }
+  },
+  "PICTURE-1": {
+   "type": "Picture",
+   "floorIndex": 0,
+   "layerIndex": 48,
+   "drawIndex": 5,
+   "id": "",
+   "details": {
+    "name": "site-photo.png",
+    "mimeType": "image/png",
+    "box": {
+     "xMin": 0,
+     "yMin": 0,
+     "xMax": 1,
+     "yMax": 1
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    },
+    "width": 1,
+    "height": 1,
+    "pixelWidth": 800,
+    "pixelHeight": 800,
+    "angle": 0,
+    "mirrored": false,
+    "transparent": false,
+    "anchorPoint": "BottomLeft"
+   }
+  },
+  "PICTURE-2": {
+   "type": "Picture",
+   "floorIndex": 0,
+   "layerIndex": 48,
+   "drawIndex": 5,
+   "id": "",
+   "details": {
+    "name": "logo.png",
+    "mimeType": "image/png",
+    "box": {
+     "xMin": 2,
+     "yMin": 0,
+     "xMax": 3,
+     "yMax": 1
+    },
+    "position": {
+     "x": 2,
+     "y": 0
+    },
+    "width": 1,
+    "height": 1,
+    "pixelWidth": 800,
+    "pixelHeight": 800,
+    "angle": 0,
+    "mirrored": false,
+    "transparent": false,
+    "anchorPoint": "BottomLeft"
    }
   }
  }

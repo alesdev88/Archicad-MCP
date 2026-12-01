@@ -29,6 +29,11 @@ The ones a caller cannot see from the schemas:
   ApplyRadialDimensionSettings).
 * ModifyMorphs rotationDegreesZ mixes the x and z rows of the transformation,
   which turns the morph about Y and around the project origin.
+* ModifyPictures cannot change a picture in place: every call replaces it by a new
+  picture with a new GUID, even when the value sent is the current one, and answers
+  `elements` (the new elementId or an error per item) instead of executionResults.
+  The old GUID no longer reads; layer and draw order survive; SetDetailsOfElements
+  refuses a picture (live on MCP-Test, 01.12.2026, Tapir 2.0.2).
 """
 from __future__ import annotations
 
@@ -52,7 +57,7 @@ TYPE_COMMANDS: dict[str, str] = {
     # Tapir 2.0.2.
     "Hatch": "ModifyHatches", "PolyLine": "ModifyPolylines",
     "AngleDimension": "ModifyAngleDimensions", "RadialDimension": "ModifyRadialDimensions",
-    "CurtainWallPanel": "ModifyCurtainWallPanels",
+    "CurtainWallPanel": "ModifyCurtainWallPanels", "Picture": "ModifyPictures",
 }
 
 LIST_KEYS: dict[str, str] = {
@@ -68,16 +73,26 @@ LIST_KEYS: dict[str, str] = {
     "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
-    "ModifyCurtainWallPanels": "panelsWithDetails",
+    "ModifyCurtainWallPanels": "panelsWithDetails", "ModifyPictures": "picturesWithDetails",
 }
 
 # The key a command's item names its element by, where it is not elementId.
 ID_KEYS: dict[str, str] = {"ModifyCurtainWallPanels": "panelId"}
 
+# Commands that answer `elements` (an elementId or an error per item), not executionResults.
+ELEMENT_ANSWERS = frozenset({"ModifyPictures"})
+
+# What happens to a picture ModifyPictures is sent for, for the dry run and the commit.
+PICTURE_REPLACED = ("is replaced by a new picture with a new GUID, because Archicad cannot "
+                    "change a picture in place: its labels, dimensions, properties and "
+                    "classifications are lost")
+
 # Types whose story, layer, draw order and Element ID this tool refuses, and why.
 NO_COMMON_FIELDS: dict[str, str] = {
     "CurtainWallPanel": ("a curtain wall panel belongs to its curtain wall: its story, layer, "
                          "draw order and ID are the curtain wall's"),
+    "Picture": ("Archicad cannot change a picture in place, so its story, layer, draw order "
+                "and ID cannot be set (SetDetailsOfElements refuses a picture)"),
 }
 
 # This tool's name -> the field Tapir takes. `id` is the Element ID on every element here

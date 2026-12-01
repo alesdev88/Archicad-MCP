@@ -6,6 +6,7 @@ import math
 import pytest
 
 from archicad_mcp.core.modify import modify_elements, plan_changes
+from archicad_mcp.core.modify_fields import PICTURE_REPLACED
 from archicad_mcp.core.part_records import PartRecords
 from tests.fixtures.learned_parts import LEAVES, bed_record, door_record, store
 from tests.fixtures.modify_project import ModifyProject
@@ -239,6 +240,60 @@ def test_only_panels_ask_for_their_curtain_wall():
     _dry(project, [{"guid": SLAB_B, "thickness": 0.25}, {"guid": "PANEL-1", "classIndex": 2}])
     assert project.sent("GetHierarchicalElementOwners") == [
         {"elements": [{"elementId": {"guid": "PANEL-1"}}], "ownerMode": "root"}]
+
+
+# Pictures: PICTURE-1 and PICTURE-2, 1 x 1 m on layer 48. ModifyPictures replaces a
+# picture by a new one with a new GUID (live 01.12.2026).
+
+def test_the_picture_sentences():
+    assert PICTURE_REPLACED == (
+        "is replaced by a new picture with a new GUID, because Archicad cannot change a "
+        "picture in place: its labels, dimensions, properties and classifications are lost")
+
+
+def test_a_picture_change_plans_with_current_and_new():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0, "transparent": True}])
+    assert out["planned_count"] == 1
+    assert _planned(out, "PICTURE-1")["changes"] == {
+        "width": {"current": 1, "new": 2.0}, "transparent": {"current": False, "new": True}}
+
+
+def test_a_picture_change_warns_that_it_is_replaced():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0}])
+    [w] = _warnings(out, "PICTURE-1")
+    assert w == PICTURE_REPLACED + "; without replace_pictures=true the commit skips it"
+
+
+def test_a_picture_change_warns_that_the_commit_replaces_it_when_asked():
+    project = ModifyProject()
+    out = modify_elements(project.connect(), [{"guid": "PICTURE-1", "width": 2.0}],
+                          replace_pictures=True)
+    [w] = _warnings(out, "PICTURE-1")
+    assert w == PICTURE_REPLACED + "; replace_pictures=true is given, so the commit replaces it"
+    assert out["dry_run"] is True
+    assert not [name for name, _ in project.core.calls if name.startswith(WRITES)]
+
+
+def test_plan_changes_keeps_a_picture_planned_either_way():
+    for replace in (False, True):
+        plan = plan_changes(ModifyProject().connect(), [{"guid": "PICTURE-1", "width": 2.0}],
+                            replace_pictures=replace)
+        assert [(p.guid, p.command) for p in plan.planned] == [("PICTURE-1", "ModifyPictures")]
+        assert not plan.skipped
+
+
+@pytest.mark.parametrize("field, value", [("layer", "Shell - General"), ("story", 1),
+                                          ("draw_order", 2), ("id", "P1")])
+def test_a_picture_refuses_the_common_fields(field, value):
+    out = _dry(ModifyProject(version="2.0.2"), [{"guid": "PICTURE-1", field: value}])
+    assert _reason(out, "PICTURE-1") == (
+        "Archicad cannot change a picture in place, so its story, layer, draw order and ID "
+        "cannot be set (SetDetailsOfElements refuses a picture)")
+
+
+def test_a_picture_refuses_what_modify_pictures_does_not_take():
+    out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "pixelWidth": 400}])
+    assert "ModifyPictures has no field 'pixelWidth'" in _reason(out, "PICTURE-1")
 
 
 def test_refusals_from_the_field_table():
@@ -814,6 +869,7 @@ def test_a_marker_dry_run_shows_the_reference_id_under_its_own_name():
     ("Railing", "ModifyRailings", {"height": 1.1}),
     ("CutPlane", "ModifySections", {"name": "A"}),
     ("Detail", "ModifyDetailMarkers", {"reference_id": "A"}),
+    ("Picture", "ModifyPictures", {"width": 2.0}),
 ])
 def test_the_new_commands_are_refused_on_a_tapir_without_them(kind, command, change):
     project = ModifyProject(version="1.8.0")

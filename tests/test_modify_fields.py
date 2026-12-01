@@ -6,6 +6,7 @@ same at 1.7.1) on 19.10.2026; see docs/superpowers/specs/2026-10-19-modify-eleme
 import pytest
 
 from archicad_mcp.core.modify_fields import (
+    ELEMENT_ANSWERS,
     TYPE_COMMANDS,
     absolute_z,
     allowed_fields,
@@ -41,13 +42,23 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
                                   "Worksheet", "Hatch", "PolyLine", "AngleDimension",
-                                  "RadialDimension", "CurtainWallPanel"}
+                                  "RadialDimension", "CurtainWallPanel", "Picture"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
 
 
 def test_a_panel_takes_only_its_class():
     assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
     assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
+
+
+def test_a_picture_takes_its_settings_and_answers_elements():
+    assert allowed_fields("ModifyPictures") == {"position", "anchorPoint", "width", "height",
+                                                "angle", "mirrored", "transparent", "name"}
+    assert ELEMENT_ANSWERS == {"ModifyPictures"}
+    picture = D["PICTURE-1"]
+    assert all(current_value("ModifyPictures", name, picture) is not None
+               for name in allowed_fields("ModifyPictures"))
+    assert all(compared("ModifyPictures", name) for name in allowed_fields("ModifyPictures"))
 
 
 def test_allowed_fields():

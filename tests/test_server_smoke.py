@@ -217,3 +217,25 @@ async def test_modify_elements_places_from_the_learned_parts_store(monkeypatch, 
     [planned] = out["planned"]
     assert planned["placement"] == {"part": "Bed Double 01"}
     assert set(planned["changes"]) == {"coordinates", "angle", "reflected", "dimensions"}
+
+
+async def test_modify_elements_replaces_pictures_only_when_asked(monkeypatch):
+    project = ModifyProject()
+    monkeypatch.setattr(server_mod, "get_connection", lambda port: project.connect())
+    change = {"changes": [{"guid": "PICTURE-1", "width": 2.0}], "dry_run": False}
+    async with Client(build_server(mode="full")) as client:
+        held = await _call(client, "modify_elements", change)
+        replaced = await _call(client, "modify_elements", {**change, "replace_pictures": True})
+    assert held["modified"] == 0
+    assert "Pass replace_pictures=true" in held["skipped"][0]["reason"]
+    assert replaced["modified"] == 1
+    assert replaced["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+
+
+async def test_the_modify_description_names_the_new_types_and_the_picture_replacement():
+    text = " ".join((await _descriptions())["modify_elements"].split())
+    for words in ("hatches", "polylines", "angle and radial dimensions", "pictures",
+                  "curtain wall panels", "classIndex", "new GUID",
+                  "labels, dimensions, properties and classifications",
+                  "replace_pictures=true", "'replaced'"):
+        assert words in text, words

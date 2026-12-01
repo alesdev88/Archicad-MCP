@@ -14,6 +14,10 @@ judged only against the command that carried it, what landed before the stop
 is reported as partly applied, and if even the readback fails the sent
 elements are listed as unconfirmed rather than lost behind an error.
 
+ModifyPictures answers `elements`, not executionResults: every picture it takes is
+replaced by a new one under a new GUID. The readback reads the new GUID, and
+`replaced` maps each planned GUID to it.
+
 A placement's leaves go last, after the readback: SetGDLParametersOfElements for
 each element whose other writes all went through. A refusal leaves the element as
 it is and names it under placed_not_set; GDL parameters are not read back.
@@ -93,9 +97,28 @@ class _Run:
         self.not_sent: dict[str, str] = {}
         self.stopped: APIErrorBase | ArchicadUnavailableError | None = None
         self.suspend_left_on: str | None = None
+        self.replaced: dict[str, str] = {}               # GUID -> the new element's GUID
 
     def failed_guid(self, guid: str) -> bool:
         return any(g == guid for g, _ in self.failed_by)
+
+    def read_guid(self, guid: str) -> str:
+        """The GUID the element reads under after the commit."""
+        return self.replaced.get(guid, guid)
+
+    def _answered(self, command: str, p: Planned, outcome) -> bool:
+        """Whether one element's answer is a success; a new GUID in an `elements`
+        answer (a replaced picture) is recorded."""
+        if not isinstance(outcome, dict):
+            return False
+        if command not in mf.ELEMENT_ANSWERS:
+            return outcome.get("success") is True
+        new = (outcome.get("elementId") or {}).get("guid")
+        if not isinstance(new, str) or not new:
+            return False
+        if new.upper() != p.guid.upper():
+            self.replaced[p.guid] = new
+        return True
 
     def send(self, command: str, batch: list[Planned], payload: dict) -> None:
         """One batch; per-element results in `batch` order."""
@@ -109,10 +132,11 @@ class _Run:
             self.stopped = exc
             self.unanswered.update((p.guid, command) for p in batch)
             return
-        results = (response or {}).get("executionResults", [])
+        key = "elements" if command in mf.ELEMENT_ANSWERS else "executionResults"
+        results = (response or {}).get(key) or []
         for i, p in enumerate(batch):
             outcome = results[i] if i < len(results) else None
-            if isinstance(outcome, dict) and outcome.get("success") is True:
+            if self._answered(command, p, outcome):
                 continue
             error = (outcome.get("error") or {}) if isinstance(outcome, dict) else {}
             self.failed.append({
@@ -351,9 +375,13 @@ def commit(conn: ArchicadConnection, plan: Plan) -> dict:
                                                                     for p in batch]})
 
     result: dict = {"dry_run": False, "requested": plan.requested, "modified": 0}
+    if run.replaced:
+        # Never capped: the caller needs every new GUID to address the picture again.
+        result["replaced"] = [{"guid": old, "new_guid": new} for old, new in run.replaced.items()]
     levels = {s["index"]: float(s["level"]) for s in plan.stories}
     try:
-        after = _read_details(conn, list(run.sent)) if run.sent else {}
+        after = (_read_details(conn, [run.read_guid(g) for g in run.sent])
+                 if run.sent else {})
         mates_after = _read_details(conn, mates) if mates else {}
     except _ERRORS as exc:
         run.stopped = run.stopped or exc
@@ -371,7 +399,7 @@ def commit(conn: ArchicadConnection, plan: Plan) -> dict:
     if after is not None:
         verdict = _Verdict()
         for guid, p in run.sent.items():
-            _judge(run, p, after.get(guid, {}), levels, verdict)
+            _judge(run, p, after.get(run.read_guid(guid), {}), levels, verdict)
         result["modified"] = verdict.modified
         if verdict.not_applied:
             result["not_applied"] = [

@@ -343,6 +343,25 @@ class ModifyProject:
             return {"executionResults": results}
         return handler
 
+    def modify_pictures(self, p):
+        """ModifyPictures as Archicad answers it (live 01.12.2026, Tapir 2.0.2): it cannot
+        change a picture in place, so every item it takes is replaced by a new picture
+        under a new GUID, the old GUID no longer reads, and the answer is `elements`, one
+        elementId or error per item."""
+        self._raise_if("ModifyPictures")
+        out = []
+        for item in p["picturesWithDetails"]:
+            guid = item["elementId"]["guid"]
+            if ("ModifyPictures", guid) in self.fail:
+                out.append({"error": self.fail[("ModifyPictures", guid)]})
+                continue
+            self._apply("ModifyPictures", guid,
+                        {k: v for k, v in item.items() if k != "elementId"})
+            new = f"{guid}-NEW"
+            self.elements[new] = self.elements.pop(guid)
+            out.append({"elementId": {"guid": new}})
+        return {"elements": out}
+
     def move(self, p):
         self._raise_if("MoveElements")
         results = []
@@ -381,6 +400,7 @@ class ModifyProject:
                     "SetGDLParametersOfElements": self.set_parameters}
         for command, list_key in LIST_KEYS.items():
             handlers[command] = self.modify(command, list_key)
+        handlers["ModifyPictures"] = self.modify_pictures
         return handlers
 
 
