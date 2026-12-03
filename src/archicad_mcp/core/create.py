@@ -835,6 +835,9 @@ def _host_skips(conn: ArchicadConnection, name: str, spec: CreateType,
 
 # The newest Tapir whose Create* commands take no databaseId.
 NO_DATABASE_TAPIR = (1, 8, 0)
+# Create commands that took databaseId later than the release after 1.8.0, and the
+# Tapir they first took it in: an older one refuses the whole call.
+DATABASE_SINCE: dict[str, tuple[int, int, int]] = {"CreateLevelDimensions": (2, 1, 0)}
 
 
 def _database_field(spec: CreateType) -> dict | None:
@@ -854,6 +857,11 @@ def _database_refusal(conn: ArchicadConnection, name: str, spec: CreateType,
     if version is None or _key(version) <= NO_DATABASE_TAPIR:
         return (f"database needs a Tapir newer than 1.8.0, and this Archicad has "
                 f"{version or 'a Tapir of unknown version'}. Nothing was sent.")
+    since = DATABASE_SINCE.get(spec.command)
+    if since is not None and _key(version) < since:
+        wanted = ".".join(str(n) for n in since)
+        return (f"'{name}' elements go into another database from Tapir {wanted}, and this "
+                f"Archicad has {version}. Nothing was sent. install_tapir updates it.")
     error = next(jsonschema.validators.validator_for(field)(field).iter_errors(database), None)
     if error is not None:
         return (f"database must be a database's id, {{\"guid\": \"...\"}}: {error.message}. "

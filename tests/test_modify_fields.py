@@ -133,6 +133,19 @@ def test_dimensions_refused_only_on_old_tapir_with_fix_size_off():
     assert refusal("ModifyObjects", "dimensions", fields, fixed, (1, 5, 10)) is None
 
 
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyBeams", "begCut", {"cutType": "Vertical"}),
+    ("ModifyBeams", "endCut", {"cutType": "Custom", "customAngle": 0.785398}),
+    ("ModifySections", "mainCoordinates", [{"x": 0, "y": 0}, {"x": 5, "y": 0}]),
+])
+def test_fields_new_in_tapir_2_1_0_are_refused_on_an_older_one(command, field, value):
+    # An older Tapir validates the item against its own schema, which lacks these,
+    # so it would refuse the element's whole change.
+    reason = refusal(command, field, {field: value}, {}, (2, 0, 2))
+    assert "2.1.0" in reason and "2.0.2" in reason
+    assert refusal(command, field, {field: value}, {}, (2, 1, 0)) is None
+
+
 def test_completion():
     assert complete("ModifyObjects", "coordinates", {"x": 5.0}, OBJECT) == \
         {"x": 5.0, "y": 0, "z": 0}

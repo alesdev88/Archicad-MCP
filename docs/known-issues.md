@@ -658,6 +658,70 @@ saved. What was found:
 Not run: a curtain wall drawn by hand, Archicad 30, a multi-choice value that is set, a
 picture or panel in Teamwork.
 
+## Tapir 2.1.0: the sync of 03.12.2026
+
+The definitions synced from the 2.1.0 tag (released 03.12.2026). 2.1.0 adds no command and
+removes none: 836 Tapir commands as in 2.0.2, and the gateway still reaches 910 (396 reads,
+514 writes). No command's since-label changed. 28 command schemas and 10 shared definitions
+changed; none breaks a call the MCP's own tools send. What matters here:
+
+- **Picked up from the schemas, no code:** `create_elements` and `modify_elements` take a
+  beam's `begCut` and `endCut` (horizontal, vertical or custom-angle end cuts, read back as
+  `BeamDetails`); `modify_elements` takes a section's `mainCoordinates` (every point of a
+  staggered line) and moves the ends of a staggered line with `startCoordinate` and
+  `endCoordinate`; a roof's `angle` in `create_elements` may be 0 or negative (-89 to 89
+  degrees); `Coordinate3D` no longer requires `z`.
+- **Gated on the installed Tapir:** an older Tapir checks an item against its own schema and
+  refuses the whole change, so `modify_elements` refuses `begCut`, `endCut` and
+  `mainCoordinates` before 2.1.0 (`FIELD_SINCE`), and `create_elements` sends
+  `level_dimension` into another `database` (a floor plan, worksheet or detail) only from 2.1.0
+  (`DATABASE_SINCE`), where the 2D types took it from the release after 1.8.0.
+- **`DeleteElements`** now answers `deletedDependentElements`: the railings, doors, windows,
+  openings and skylights Archicad deleted with their host. `delete_elements` lists them under
+  `also_deleted` (count and GUIDs, capped like its other lists).
+- **Corrected by Tapir:** a witness point on a polygon edge takes the `vertexId` of the edge's
+  start point as `nodeId`, not the `edgeId` (Tapir #633); new `vertexIndex` and `contourIndex`
+  let Tapir look the IDs up. The MCP's tools do not build such witness points.
+- **Form:** two shared definitions (`TypeSpecificSettings`,
+  `NavigatorItemIdOrDatabaseIdAndWindowType`) went from `oneOf` to `anyOf`, and several
+  commands inline the item schemas they referenced. Nothing here reads those forms.
+
+Live check, 03.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir
+2.1.0), on elements made for the check and deleted after it. The model held a wall and a window
+of its own before and after, and was not saved. An add-on installed while Archicad runs loads
+only after a restart: until MCP-Test was reopened it answered 2.0.2 with 2.1.0 on disk.
+
+- **Commands:** all 836 stock commands answer `IsAddOnCommandAvailable`; only the local fork's
+  `GetStairBoundaries` does not, as expected.
+- **Beam end cuts:** a beam created with `begCut` Vertical and `endCut` Custom 0.785398 reads
+  both back as sent. `modify_elements` changed `begCut` to Custom -0.5. A Horizontal `endCut` on
+  a level beam did not hold: Archicad kept Vertical, Tapir failed the item ("Archicad did not keep
+  the given end cut of the beam") and the tool reported it under `failed` with the beam
+  `partly_applied`. On the same beam slanted (`isSlanted`, `slantAngle` 0.3) a Horizontal end
+  cut held.
+- **Staggered section:** `create_elements` made a four-point section from `mainCoordinates`;
+  `modify_elements` moved every point with `mainCoordinates` and slid the start along the first
+  segment with `startCoordinate`, both read back. Three points for a four-point line came back
+  under `failed` with Tapir's reason. The depth read 2.1 after the create and 2.2 after the move
+  by (1, 1); not looked into.
+- **Level dimension in a database:** one created with `database` set to a new worksheet's
+  `databaseId` read back as a LevelDimension, and the floor plan's `GetAllElements` did not list
+  it. `DeleteNavigatorItems` removed the worksheet with it.
+- **`deletedDependentElements`:** deleting a wall with a door answered
+  `deletedDependentElements` with the door, while `delete_elements` still reported only
+  `{"requested": 1, "deleted": 1}`. It now lists them under `also_deleted`: live, a wall with
+  two doors gave `deleted: 1` and both doors' GUIDs there.
+- **Roof angle:** single-plane roofs at -0.3 and 0 rad were created and read back with those
+  angles. One at 1.6 rad passed the dry run (the schema states the -89 to 89 degree limit only in
+  the description) and Tapir refused it per item; the others of the call were still created.
+- **Sub-elements:** Tapir `GetAllElements` lists a beam's `BeamSegment`, which goes with the
+  beam. A count against a baseline sees it as one more element while the beam exists.
+- **Live suite:** 16 passed, 4 skipped (no slab, no label or polyline, not Teamwork, no linked
+  GDL workspace).
+
+Not run: a level dimension into a section's database (Tapir refuses it), `witnessPointCoordinates`
+and `vertexIndex` (no MCP tool sends them), the renamed Project Map folders (Archicad 30).
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

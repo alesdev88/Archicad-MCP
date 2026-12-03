@@ -64,6 +64,8 @@ class Project:
         self.teamwork = teamwork
         self.mine = set(mine) if mine is not None else self.everywhere()
         self.survivors: set[str] = set()   # reported deleted, still there
+        # Deleted with their host, and named in deletedDependentElements (Tapir 2.1.0).
+        self.dependents: dict[str, list[str]] = {}
         self.delete_result = {"success": True}
         self.delete_raises = None
         self.move_errors: dict[str, dict] = {}
@@ -141,13 +143,20 @@ class Project:
             for e in p["elements"]]}
 
     def delete(self, p):
+        gone = []
         for e in p["elements"]:
             guid = e["elementId"]["guid"]
             if guid not in self.survivors:
                 self.active.discard(guid)
+                for dependent in self.dependents.get(guid, ()):
+                    self.active.discard(dependent)
+                    gone.append(dependent)
         if self.delete_raises is not None:
             raise self.delete_raises
-        return self.delete_result
+        if not gone:
+            return self.delete_result
+        return {**self.delete_result,
+                "deletedDependentElements": [{"elementId": {"guid": g}} for g in gone]}
 
     def move(self, p):
         results = []
@@ -293,6 +302,35 @@ def test_delete_counts_each_guid_once():
     assert out == {"requested": 1, "deleted": 1}
     [params] = project.sent("DeleteElements")
     assert params == {"elements": [{"elementId": {"guid": "a"}}]}
+
+
+def test_delete_names_what_archicad_deleted_with_the_elements():
+    # Live on MCP-Test, 03.12.2026, Tapir 2.1.0: a wall deleted with its door answered
+    # deletedDependentElements with the door, and the tool said only deleted: 1.
+    project = Project(floor_plan=["wall", "door", "window"])
+    project.dependents = {"wall": ["door", "window"]}
+    out = delete_elements(project.connect(), ["wall"], confirm=True)
+    assert out == {"requested": 1, "deleted": 1,
+                   "also_deleted": {"count": 2, "guids": ["door", "window"]}}
+    assert project.databases["FloorPlan"] == set()
+
+
+def test_delete_caps_what_went_along():
+    hosts = {"wall": [f"door-{i}" for i in range(60)]}
+    project = Project(floor_plan=["wall", *hosts["wall"]])
+    project.dependents = hosts
+    out = delete_elements(project.connect(), ["wall"], confirm=True)
+    assert out["also_deleted"]["count"] == 60
+    assert out["also_deleted"]["guids"] == hosts["wall"][:50]
+    assert out["also_deleted"]["not_shown"] == 10
+
+
+def test_delete_ignores_a_dependent_entry_without_a_guid():
+    project = Project(floor_plan=["wall"])
+    project.delete_result = {"executionResults": [{"success": True}],
+                             "deletedDependentElements": [{"elementId": {}}, "door"]}
+    out = delete_elements(project.connect(), ["wall"], confirm=True)
+    assert out == {"requested": 1, "deleted": 1}
 
 
 def test_delete_lists_at_most_the_report_cap_per_reason():

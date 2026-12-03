@@ -1469,6 +1469,27 @@ def test_database_is_refused_on_a_tapir_not_known_to_take_it(version):
     assert plan.created == []
 
 
+LEVEL_DIMENSION = {"position": {"x": 0, "y": 0}}
+
+
+def test_a_level_dimension_goes_into_a_database_from_tapir_2_1_0():
+    plan = Plan(tapir_version="2.1.0")
+    conn = plan.connection()
+    create_elements(conn, "level_dimension", [LEVEL_DIMENSION], dry_run=False, database=DB)
+    assert plan.sent("CreateLevelDimensions") == [
+        {"levelDimensionsData": [LEVEL_DIMENSION], "databaseId": DB}]
+
+
+def test_a_level_dimension_database_is_refused_before_tapir_2_1_0():
+    # CreateLevelDimensions took no databaseId until 2.1.0, although the 2D commands
+    # did from the release after 1.8.0: an older Tapir refuses the whole call.
+    plan = Plan(tapir_version="2.0.2")
+    result = create_elements(plan.connection(), "level_dimension", [LEVEL_DIMENSION],
+                             dry_run=False, database=DB)
+    assert "2.1.0" in result["error"] and "2.0.2" in result["error"]
+    assert plan.created == []
+
+
 @pytest.mark.parametrize("bad", [{"guid": "not-a-guid"}, {}, {"guid": DB["guid"], "x": 1}, "text"])
 def test_a_database_that_is_no_database_id_is_refused(bad):
     plan = Plan()

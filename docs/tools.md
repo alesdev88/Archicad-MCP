@@ -131,7 +131,10 @@ per element. `to_defaults=true` sets a tool's defaults instead. Needs Tapir 1.5.
 `move_elements` and `delete_elements` need `confirm=true`. Archicad changes only
 elements in the active window's database and answers success for the rest, so
 both leave out the elements it would refuse and say why; delete reads back
-afterwards what actually went.
+afterwards what actually went. From Tapir 2.1.0 delete also lists under
+`also_deleted` what Archicad deleted with them because it belongs to one: a wall's
+or slab's doors, windows and openings, a roof's skylights, the railings on a
+deleted edge.
 
 `edit_attributes` creates, changes and deletes attributes (layers, layer
 combinations, lines, fills, zone categories, pen tables, profiles, building
@@ -184,7 +187,8 @@ about a door or window without `sillHeight`. On Tapir 1.7.3 most types also take
 the Element ID as `id`. Model elements are placed from the floor plan or the 3D
 window; 2D elements go into the active drawing window, or, on a Tapir newer than
 1.8.0, into the database given as `database` (a `{"guid": ...}`, for lines, arcs,
-circles, polylines, splines, hatches, hotspots, texts and labels). With `database`,
+circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
+2.1.0 level dimensions, into a floor plan, worksheet or detail). With `database`,
 a label's parent is not checked, because that check knows only the active window's
 elements.
 
@@ -293,7 +297,7 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-910 commands with the Tapir 2.0.2 definitions (73 official, 837 Tapir), 396
+910 commands with the Tapir 2.1.0 definitions (73 official, 837 Tapir), 396
 reads and 514 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`. The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)
