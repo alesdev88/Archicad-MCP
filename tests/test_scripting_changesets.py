@@ -514,3 +514,22 @@ def test_summary_reports_how_many_reasons_were_left_out():
     assert summary["skipped"] == 12
     assert len(summary["skipped_reasons"]) == 10
     assert summary["skipped_reasons_not_shown"] == 2
+
+
+def test_apply_refuses_while_the_instance_is_busy(world):
+    """Busy after GetProductInfo: the probe has no project name, which must
+    not read as 'another project is open'. Nothing is written."""
+    _, core, _, _ = world
+    store = ChangesetStore()
+    cs = store.add(19723, "Test House", [_props(_write("w-1", "EI30"))], [])
+    busy = InstanceInfo(port=19723, version=29, build=5101, project_name=None,
+                        tapir_available=False, tapir_version=None,
+                        status_error="timed out after 3 s on "
+                                     "API.IsAddOnCommandAvailable (the Tapir probe)")
+    out = apply_changeset(store, cs.id, True, build_registry(),
+                          probe=lambda port: busy,
+                          connect=lambda port: ArchicadConnection(port, core=core))
+    assert "timed out" in out["error"] and "Nothing was written" in out["error"]
+    assert "None" not in out["error"]
+    assert _sets(core) == []
+    assert store.lookup(cs.id) is cs  # still there to retry

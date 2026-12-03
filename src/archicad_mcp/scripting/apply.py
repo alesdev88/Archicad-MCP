@@ -74,6 +74,11 @@ def apply_changeset(store: ChangesetStore, changeset_id: str, confirm: bool,
     if info is None or not info.project_open:
         return {"error": f"No Archicad with an open project answers on port "
                          f"{cs.port}. Nothing was written."}
+    if info.status_error:
+        # Busy: the probe never got as far as the project name.
+        return {"error": f"Archicad on port {cs.port} answered, then "
+                         f"{info.status_error}. Nothing was written. Retry once "
+                         "it is free."}
     # Checked by name because that is what the API offers. Without Tapir both
     # names are None and the check cannot tell projects apart.
     if info.project_name != cs.project:
