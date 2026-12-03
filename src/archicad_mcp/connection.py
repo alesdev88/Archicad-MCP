@@ -53,6 +53,8 @@ class InstanceInfo:
     project_open: bool = True
     # The raw refusal ("code 4001: Invalid program status") when project_open
     # is False, so the real reason survives into errors and list_instances.
+    # Set with project_open True when Archicad answered GetProductInfo, then
+    # timed out: busy, and tapir_available False only because it is unknown.
     status_error: str | None = None
     # How to install or update Tapir for this Archicad, when it needs that.
     tapir_hint: str | None = None
@@ -170,7 +172,25 @@ def probe_port(port: int, core=None, timeout: float | None = PROBE_TIMEOUT,
                             tapir_available=False, tapir_version=None,
                             project_open=False,
                             status_error=f"code {exc.code}: {exc.message}")
-    tapir = conn.tapir_available()
+    try:
+        tapir = conn.tapir_available()
+    except ArchicadUnavailableError as exc:
+        # Nor may the next request break discovery (seen live 2026-12-03: a
+        # real project busy on 19723 hid MCP-Test on 19724). A lost connection
+        # means Archicad closed in between: absent, as if the first request
+        # had failed. A timeout means it is there but busy: report it, as
+        # open (it answered GetProductInfo, refused without a project), so a
+        # tool call never picks another instance in its place, and give no
+        # Tapir advice, since a timeout says nothing about the add-on.
+        if not isinstance(exc.__cause__, CommandTimeoutError):
+            return None
+        waited = f" after {timeout:g} s" if timeout else ""
+        return InstanceInfo(port=port, version=int(product.get("version", 0)),
+                            build=int(product.get("buildNumber", 0)),
+                            project_name=None, tapir_available=False,
+                            tapir_version=None,
+                            status_error=(f"timed out{waited} on "
+                                          "API.IsAddOnCommandAvailable (the Tapir probe)"))
     project_name = None
     tapir_version = None
     if tapir:
@@ -217,7 +237,14 @@ def discover_instances(diagnose: bool = True) -> list[InstanceInfo]:
     return found
 
 
-def _require_open_project(info: InstanceInfo) -> None:
+def _require_usable(info: InstanceInfo) -> None:
+    # Open but with a status_error: it answered GetProductInfo, then timed
+    # out. It is busy, not crashed, so say so instead of suggesting a restart.
+    if info.project_open and info.status_error:
+        raise ArchicadUnavailableError(
+            f"Archicad on port {info.port} answered, then {info.status_error}. "
+            "It is probably busy (saving, opening or a long command). Wait "
+            "until it is free and retry.")
     # A refused probe has two indistinguishable causes (same error code 4001):
     # no open project, or a modal dialog blocking the API while a project is
     # open. Claiming just "no project is open" misdiagnoses the dialog case
@@ -238,7 +265,7 @@ def get_connection(port: int | None) -> ArchicadConnection:
         if info is None:
             raise ArchicadUnavailableError(
                 f"No Archicad answering on port {port}. Is it running with a project open?")
-        _require_open_project(info)
+        _require_usable(info)
         return ArchicadConnection(port)
     instances = discover_instances(diagnose=False)
     if not instances:
@@ -248,9 +275,10 @@ def get_connection(port: int | None) -> ArchicadConnection:
     # can't answer anything useful and shouldn't force a 'pick a port' error.
     with_project = [i for i in instances if i.project_open]
     if len(with_project) == 1:
+        _require_usable(with_project[0])
         return ArchicadConnection(with_project[0].port)
     if not with_project:
-        _require_open_project(instances[0])
+        _require_usable(instances[0])
     instances = with_project
     if len(instances) > 1:
         ports = ", ".join(str(i.port) for i in instances)

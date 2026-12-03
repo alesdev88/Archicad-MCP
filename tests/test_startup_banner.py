@@ -247,3 +247,18 @@ def test_banner_thread_still_writes_the_banner(capsys, monkeypatch):
 def test_banner_names_install_command_when_tapir_missing():
     banner = format_startup_banner("full", 3, instances=[NO_TAPIR])
     assert "install with: archicad-mcp install-tapir --archicad 29" in banner
+
+
+BUSY = InstanceInfo(port=19723, version=29, build=5003, project_name=None,
+                    tapir_available=False, tapir_version=None,
+                    status_error="timed out after 3 s on "
+                                 "API.IsAddOnCommandAvailable (the Tapir probe)")
+
+
+def test_banner_reports_a_busy_instance_as_busy_not_as_missing_tapir():
+    # It answered GetProductInfo, then timed out on the Tapir probe: nothing
+    # is known about the add-on, so no advice to install it.
+    banner = format_startup_banner("full", 3, [BUSY])
+    assert "19723" in banner and "timed out" in banner
+    assert "not installed" not in banner and "install-tapir" not in banner
+    assert "no project open" not in banner.lower()

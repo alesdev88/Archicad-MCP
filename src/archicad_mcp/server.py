@@ -1402,6 +1402,11 @@ def _instance_line(info: InstanceInfo, mode: str) -> str:
                 f"commands{detail}: it has no project open, or a modal dialog "
                 "is blocking the API. Close any open dialog or open a project")
     parts = [f"Archicad {info.version} (build {info.build}) on port {info.port}"]
+    if info.status_error:
+        # Answered GetProductInfo, then timed out: nothing is known about
+        # Tapir, so no install advice.
+        return (f"{_BANNER_PREFIX} {parts[0]} answered, then {info.status_error}. "
+                "It is probably busy; tools connect on demand once it is free")
     # verdicts mode exists to keep project identity out of what this server
     # surfaces; the log is no exception.
     if info.project_name and mode != "verdicts":
