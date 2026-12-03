@@ -111,6 +111,14 @@ DIMENSIONS_FIXED_IN = (1, 6, 0)
 # vertical axis through its own origin.
 MESH_PARTS_FIXED_IN = MORPH_ROTATION_FIXED_IN = (1, 7, 3)
 
+# Fields a command took only from a later Tapir than the command itself. An older Tapir
+# checks the item against its own schema and refuses the element's whole change.
+FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
+    ("ModifyBeams", "begCut"): (2, 1, 0),
+    ("ModifyBeams", "endCut"): (2, 1, 0),
+    ("ModifySections", "mainCoordinates"): (2, 1, 0),
+}
+
 COMMON_FIELDS = frozenset({"story", "layer", "draw_order", "keep_elevation", "id"})
 # Tapir #906: SetDetailsOfElements writes the Element ID.
 ELEMENT_ID_TAPIR = (1, 7, 3)
@@ -334,6 +342,10 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
         return f"the element is addressed by 'guid'; leave {field} out"
     if (command, field) in _REFUSED:
         return _REFUSED[(command, field)]
+    since = FIELD_SINCE.get((command, field))
+    if since is not None and tapir < since:
+        return (f"{command} takes {field} from Tapir {'.'.join(map(str, since))}, and this "
+                f"Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
     if (command, field) == ("ModifyCurtainWallPanels", "classIndex"):
         if _number(fields.get(field)) and fields[field] < 1:
             return ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "

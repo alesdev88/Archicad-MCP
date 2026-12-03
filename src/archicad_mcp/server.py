@@ -556,7 +556,9 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "element placed whose leaves Archicad refused. On a Tapir newer than 1.8.0, "
         "database ({\"guid\": ...}, from GetDatabaseIdFromNavigatorItemId) puts lines, "
         "arcs, circles, polylines, splines, hatches, hotspots, texts or labels into that "
-        "layout's, section's or other view's database instead of the active window's."),
+        "layout's, section's or other view's database instead of the active window's; "
+        "on Tapir 2.1.0 and newer it also puts level dimensions into a floor plan, "
+        "worksheet or detail."),
               **_tool_meta("Create elements", read_only=False, destructive=True))
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,
@@ -842,8 +844,12 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "rest are read back afterwards. Returns requested; "
                           "deleted, the count that is really gone; not_deleted "
                           "grouped by reason with the GUIDs; active_window when "
-                          "anything was refused up front; and stopped if the "
-                          "delete command itself errored.",
+                          "anything was refused up front; stopped if the "
+                          "delete command itself errored; and, from Tapir 2.1.0, "
+                          "also_deleted: what Archicad deleted with them because it "
+                          "belongs to one (a wall's or slab's doors, windows and "
+                          "openings, a roof's skylights, the railings on a deleted "
+                          "edge), with the GUIDs.",
               **_tool_meta("Delete elements", read_only=False, destructive=True))
     @_guarded
     def delete_elements(guids: list[str], confirm: bool = False,

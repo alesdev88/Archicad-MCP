@@ -61,6 +61,23 @@ def _refused_deletions(response: dict, sent: list[str]) -> dict[str, str]:
     return out
 
 
+def _dependents(response: dict) -> list[str]:
+    """The GUIDs Archicad deleted along with the elements sent because they belong to
+    one of them: a wall's or slab's doors, windows and openings, a roof's skylights,
+    the railings on a deleted edge. Tapir 2.1.0 names them in deletedDependentElements;
+    an older one says nothing of them."""
+    entries = response.get("deletedDependentElements")
+    if not isinstance(entries, list):
+        return []
+    guids = []
+    for entry in entries:
+        element = entry.get("elementId") if isinstance(entry, dict) else None
+        guid = element.get("guid") if isinstance(element, dict) else None
+        if isinstance(guid, str) and guid:
+            guids.append(guid)
+    return list(dict.fromkeys(guids))
+
+
 def _survivor_reason(response: dict,
                      stopped: APIErrorBase | ArchicadUnavailableError | None) -> str:
     if stopped is not None:
@@ -110,6 +127,7 @@ def delete_elements(conn: ArchicadConnection, guids: list[str],
     send = [g for g in guids if g not in reasons]
     deleted = 0
     stopped = None
+    response: dict = {}
     if send:
         try:
             response = conn.tapir("DeleteElements", {"elements": element_payload(send)})
@@ -125,4 +143,11 @@ def delete_elements(conn: ArchicadConnection, guids: list[str],
                 reasons[guid] = refused.get(guid, survivor)
             else:
                 deleted += 1
-    return _outcome(len(guids), "deleted", deleted, reasons, window, stopped)
+    result = _outcome(len(guids), "deleted", deleted, reasons, window, stopped)
+    along = _dependents(response or {})
+    if along:
+        shown, rest = cap_list(along)
+        result["also_deleted"] = {"count": len(along), "guids": shown}
+        if rest:
+            result["also_deleted"]["not_shown"] = rest
+    return result
