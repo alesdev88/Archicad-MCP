@@ -91,7 +91,13 @@ marker's clip polygon. `id` stays the Element ID everywhere, so the reference ID
 the marker is `reference_id`. Archicad solves a stair again after a change and may
 adjust the step values, which show up under `not_applied`. On Tapir 2.0.1 or newer it
 also changes hatches, polylines, angle dimensions, pictures and curtain wall
-panels, and on 2.0.2 radial dimensions. A dimension changes its settings only,
+panels, and on 2.0.2 radial dimensions. On 2.2.0 columns take their end cuts
+(`begCut`, `endCut`) and a polygonal wall a new outline (`polygonOutline`,
+`polygonArcs`). A Vertical cut on an upright column, or a Horizontal one on a level
+beam, is refused unless the element is slanted: Archicad would make it the other
+plane and lose the cut it had. Archicad 29 does not turn an existing wall polygonal
+or back, so such a change comes back under `failed`; a polygonal wall is made new
+with `create_elements`. A dimension changes its settings only,
 never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
 the panel class (1 or more; the dry run shows the current `className` beside it),
 and is judged by its curtain wall's editability. Live on Archicad 29 build 5101
@@ -190,7 +196,9 @@ window; 2D elements go into the active drawing window, or, on a Tapir newer than
 circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
 2.1.0 level dimensions, into a floor plan, worksheet or detail). With `database`,
 a label's parent is not checked, because that check knows only the active window's
-elements.
+elements. From Tapir 2.2.0 items take `drawIndex`, the Display Order level (1 to 14),
+columns take their end cuts, and walls a polygonal outline (`geometryType`
+Polygonal with `polygonOutline` and `polygonArcs`).
 
 `create_swept_beam`, `create_road_marking` and `create_road_arrow` place GDL objects
 of this project along a path or an existing element: a beam swept along a 3D path
@@ -297,8 +305,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-910 commands with the Tapir 2.1.0 definitions (73 official, 837 Tapir), 396
-reads and 514 writes. The write half needs `confirm=true`, because it can reach
+916 commands with the Tapir 2.2.0 definitions (73 official, 843 Tapir), 400
+reads and 516 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`. The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)
 shows which commands have a tool of their own.

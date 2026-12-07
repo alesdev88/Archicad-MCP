@@ -1,55 +1,55 @@
 {
-  "version": "2.1.0",
-  "tag": "2.1.0",
-  "published": "2026-12-03",
+  "version": "2.2.0",
+  "tag": "2.2.0",
+  "published": "2026-12-07",
   "assets": {
     "TapirAddOn_AC25_Mac.zip": {
-      "size": 4196118,
-      "sha256": "491ac3977230ce6a9694da9c2309d74725b84671da1555a9520fc00bc422bafb"
+      "size": 4596044,
+      "sha256": "bfc82a0d8d468390527a8436585732b17c06e592dc0cc770941e1bb7ee12e440"
     },
     "TapirAddOn_AC25_Win.apx": {
-      "size": 12747776,
-      "sha256": "1d3a2a2b25d9895d08d155d2177d7542cc464799b50cd094b2b338644cae09ae"
+      "size": 13861376,
+      "sha256": "a8ddd0f71386be51393ad7a23fdc3f2aa84549951c9c9863cf9bd815dc7110b4"
     },
     "TapirAddOn_AC26_Mac.zip": {
-      "size": 8004412,
-      "sha256": "2cd75bbfb008f7575fb2a3ec91903f383b6c5f199085447905fdfe5a8008b14f"
+      "size": 8684927,
+      "sha256": "f226d055363b2ec6a5e481805ecbb57e331ce46301eb935a78b284470c0e517a"
     },
     "TapirAddOn_AC26_Win.apx": {
-      "size": 13222912,
-      "sha256": "eabc0a126c4a4c2c934e63682addf382d7e95a3b9538b3a6f17fcfbfa45826f0"
+      "size": 14331392,
+      "sha256": "e767b29a2de873f0d9f5be7c36d7ab11a50c315ff13ca897ba6d1392639f3887"
     },
     "TapirAddOn_AC27_Mac.zip": {
-      "size": 8297103,
-      "sha256": "e56ed550a8d02f2baf23f54b9f58362bae1506076cfc72082577c164c0a27e88"
+      "size": 8953206,
+      "sha256": "7c0f2067cba894c8f5eff72ca1496175f258e023e5a0bca9853f591e8efbf11f"
     },
     "TapirAddOn_AC27_Win.apx": {
-      "size": 15004160,
-      "sha256": "d84b3d6899b333a1e42b19c9fe82a95b33bb45916c7a951018cbb9ac2150645d"
+      "size": 16112640,
+      "sha256": "acab6be02aa9ac921c5120719a402efec3e50d7f44117d5ffee8bdac03076c97"
     },
     "TapirAddOn_AC28_Mac.zip": {
-      "size": 9077612,
-      "sha256": "2f5d3d23fdd42ee3a0680cf8fbf2f83ea19abf4e876a0fa2760b6a149c472054"
+      "size": 9748277,
+      "sha256": "d5abaedffd624e9187c7212942d1d051424e1c4b2c2456a1039f2fdd3d32a488"
     },
     "TapirAddOn_AC28_Win.apx": {
-      "size": 16227328,
-      "sha256": "0cffdb3933d9647890df79f46567f7bd05dd3cc1e6e3feb9175e346f986d03ad"
+      "size": 17354752,
+      "sha256": "c8ceab5b6371a90a4400dda1e9df8200f5832746689705a7a168c72afddaf439"
     },
     "TapirAddOn_AC29_Mac.zip": {
-      "size": 9698265,
-      "sha256": "26c4c9de3b45f4788f3ec583d35f07404b989e31b0dfd6bf25bb5dcad805db52"
+      "size": 10388361,
+      "sha256": "1c7593f9ad84be5b5630bb70f8c45aa011a20f9804e11416c05f9d083f3ef099"
     },
     "TapirAddOn_AC29_Win.apx": {
-      "size": 17923072,
-      "sha256": "5b0626fb40f06a5b62e030b04e1d890efd9071f9fd6eb34aa390cd29581e9e50"
+      "size": 18988032,
+      "sha256": "ba3261009e27b71424ade5b5422a955e046ca0b2494d606db754f5774688cab6"
     },
     "TapirAddOn_AC30_Mac.zip": {
-      "size": 9804254,
-      "sha256": "778df152cbe37c2199e20cfe5fb2fa2c9a69c031634102abda41abac75d9e719"
+      "size": 10498832,
+      "sha256": "bd8cfbefdda3297ed08bfc0f0d2d4b4433ce919fc14ce46c5c87e4db090009cc"
     },
     "TapirAddOn_AC30_Win.apx": {
-      "size": 18004480,
-      "sha256": "f96016721d8a165d58ee3f148be785ceacdf5a51ca7adb6151c54aa48e13027a"
+      "size": 19072512,
+      "sha256": "a92485b086d4e531408e0b064da56352c9c0d01f17dda5c2176b6657468238df"
     }
   }
 }

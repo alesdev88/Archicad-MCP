@@ -722,6 +722,86 @@ only after a restart: until MCP-Test was reopened it answered 2.0.2 with 2.1.0 o
 Not run: a level dimension into a section's database (Tapir refuses it), `witnessPointCoordinates`
 and `vertexIndex` (no MCP tool sends them), the renamed Project Map folders (Archicad 30).
 
+## Tapir 2.2.0: the sync of 07.12.2026
+
+The definitions synced from the 2.2.0 tag (released 07.12.2026). 842 Tapir commands, six of
+them new (`ExecuteCommands`, `GetAddOnStartupStatistics`, `GetElementTable`, `GetModelSummary`,
+`GetPropertyValueSummary`, `ModifyCurtainWallClasses`), none removed; the gateway reaches 916
+(400 reads, 516 writes). The six are labelled 2.2.0 and absent from 2.1.0, so no label needs
+correcting. Nine old since-labels moved (1.0.9 to 1.1.1 and 1.1.9 to 1.2.0, such as
+`CreatePropertyDefinitions` and `GetRevisionIssues`), all below the 1.5.9 the tools need. 92
+input and 12 output schemas changed, most of them by new bounds. What matters here:
+
+- **Exclusive bounds in a new form:** Tapir now writes "more than 0" as `"minimum": 0, "not":
+  {"enum": [0]}` (123 places) instead of draft 4's `"exclusiveMinimum": true`. It validates the
+  same, but a refusal read "0 should not be valid under {'enum': [0.0]}". The registry rewrites
+  it to `exclusiveMinimum`, so a refusal names the minimum again.
+- **New bounds:** RGB colours 0 to 1; sizes, heights, thicknesses, text heights and most angles
+  0 or more. The dry run refuses values outside them before anything is sent.
+- **Picked up from the schemas, no code:** `create_elements` takes `drawIndex` (the Display Order
+  level, 1 to 14) on 25 types, a column's `begCut` and `endCut`, a polygonal wall
+  (`geometryType` Polygonal with `polygonOutline` and `polygonArcs`) and a witness point's
+  `coordinate3D`; `modify_elements` takes the column cuts and a polygonal wall's new outline. On
+  an older Tapir `create_elements` warns, as before, that items are checked against newer
+  definitions.
+- **Gated on the installed Tapir:** `modify_elements` refuses a column's `begCut` and `endCut`
+  and a wall's `polygonOutline` and `polygonArcs` before 2.2.0 (`FIELD_SINCE`), and
+  `geometryType` Polygonal, a new value of an old field (`VALUE_SINCE`).
+- **Changed upstream, not used here:** `GetLastValidEmbeddedLibraryPartName` now requires
+  `name`. No MCP tool calls it.
+- **Attribute enums:** a line type's `lineType`, a fill's `subType` and a building material's
+  `cutFillOrientation` are now enums in Tapir's schemas, with the values `edit_attributes`
+  already checked.
+- **The new commands** are reached through the gateway only; no MCP tool uses them yet.
+  `ExecuteCommands` and `ModifyCurtainWallClasses` are writes and need `confirm=true`.
+  `ExecuteCommands` runs only the element, layer, property and classification commands its
+  schema lists, so the gateway's schema check refuses, say, `QuitArchicad` inside a batch.
+
+Live check, 07.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir
+2.2.0, loaded after Archicad was restarted), on elements made for the check and deleted after it.
+The model held a wall and a window of its own before and after, and was not saved.
+
+- **Commands:** all 842 stock commands answer `IsAddOnCommandAvailable`; only the local fork's
+  `GetStairBoundaries` does not, as expected.
+- **Column end cuts:** a column created with Custom cuts of 0.5 and -0.3 rad read both back;
+  `modify_elements` changed them to Horizontal and Custom 0.785398, read back.
+- **A cut Archicad turns around:** a Vertical cut on an upright column became Horizontal, and a
+  Horizontal cut on a level beam became Vertical, as on 2.1.0. Tapir reports the item as failed
+  ("Archicad did not keep the given end cut"), but the element changed all the same: the Custom
+  cut it had was lost. `modify_elements` now refuses such a cut unless the element is slanted or
+  the change sets `isSlanted` true. A create with such a cut fails cleanly: Tapir creates
+  nothing.
+- **Polygonal walls:** one created from a four-point outline read back as Polygonal, with the
+  closing point repeated and `begThickness` and `endThickness` 0. `modify_elements` replaced the
+  outline with five points and an arc, read back. `polygonArcs` without `polygonOutline` is
+  refused by Tapir ("its indices refer to the outline's points") and now beforehand by
+  `modify_elements`. `thickness` on a polygonal wall is refused by Tapir ("does not apply to a
+  Polygonal wall"); nothing changed and the commit reported it under `failed`.
+- **No conversion:** Archicad 29 did not turn an existing straight or trapezoid wall polygonal:
+  `geometryType` Polygonal with an outline failed three ways ("Failed to change the outline of
+  the polygonal wall"), and a polygonal wall did not turn Straight ("Failed to modify wall").
+  Nothing changed. Tapir refuses Polygonal without an outline and an outline without Polygonal.
+  Not guarded: the dry run plans the change and the commit reports it failed. A polygonal wall is
+  made new with `create_elements`. Straight to Trapezoid worked.
+- **`drawIndex` at create:** 3 on a line and 5 on a wall read back; a line sent without one got
+  9. A `drawIndex` of 15 was refused by the dry run.
+- **New reads** through `execute_read_api_command`: `GetModelSummary` counted the 8 elements
+  `GetAllElements` lists (sub-elements such as `BeamSegment` and `ColumnSegment` included) by
+  type, story, layer and renovation status; `GetElementTable` gave one row per element;
+  `GetPropertyValueSummary` on the Element ID gave 8 distinct values with counts and samples;
+  `GetAddOnStartupStatistics` gave 842 commands and 276 ms to initialise.
+- **`ExecuteCommands`** through `execute_write_api_command`: refused without `confirm`; a dry run
+  of two `CreateLineElements` answered both and `rolledBack`, leaving nothing; a real run created
+  both; a batch whose second command failed (deleting a missing element) rolled the first back,
+  leaving nothing.
+- **`delete_elements`:** a wall with two doors still lists both under `also_deleted`.
+- **Live suite:** 16 passed, 4 skipped (no slab, no label or polyline, not Teamwork, no linked
+  GDL workspace).
+
+Not run: a column or wall into another database, `coordinate3D` witness points,
+`ModifyCurtainWallClasses`, the other commands that now report an error where Archicad ignores a
+change, Archicad 30.
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

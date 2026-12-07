@@ -146,6 +146,61 @@ def test_fields_new_in_tapir_2_1_0_are_refused_on_an_older_one(command, field, v
     assert refusal(command, field, {field: value}, {}, (2, 1, 0)) is None
 
 
+_OUTLINE = [{"x": 0, "y": 0}, {"x": 4, "y": 0}, {"x": 4, "y": 0.3}, {"x": 0, "y": 0.3}]
+
+
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyColumns", "begCut", {"cutType": "Vertical"}),
+    ("ModifyColumns", "endCut", {"cutType": "Custom", "customAngle": 0.785398}),
+    ("ModifyWalls", "polygonOutline", _OUTLINE),
+])
+def test_fields_new_in_tapir_2_2_0_are_refused_on_an_older_one(command, field, value):
+    reason = refusal(command, field, {field: value}, {}, (2, 1, 0))
+    assert "2.2.0" in reason and "2.1.0" in reason
+    assert refusal(command, field, {field: value}, {}, (2, 2, 0)) is None
+
+
+def test_polygonal_wall_arcs_are_refused_on_an_older_tapir_and_need_the_outline():
+    fields = {"polygonOutline": _OUTLINE,
+              "polygonArcs": [{"begIndex": 1, "endIndex": 2, "arcAngle": 0.5}]}
+    assert "2.2.0" in refusal("ModifyWalls", "polygonArcs", fields, {}, (2, 1, 0))
+    assert refusal("ModifyWalls", "polygonArcs", fields, {}, (2, 2, 0)) is None
+    alone = {"polygonArcs": fields["polygonArcs"]}
+    # Live 07.12.2026: Tapir 2.2.0 refuses the item, where for a slab it ignores the arcs.
+    reason = refusal("ModifyWalls", "polygonArcs", alone, {}, (2, 2, 0))
+    assert "refuses polygonArcs without polygonOutline" in reason
+
+
+@pytest.mark.parametrize("command, cut", [("ModifyColumns", "Vertical"),
+                                          ("ModifyBeams", "Horizontal")])
+@pytest.mark.parametrize("field", ["begCut", "endCut"])
+def test_a_cut_archicad_turns_around_is_refused_unless_the_element_is_slanted(
+        command, cut, field):
+    # Live 07.12.2026 (AC 29, Tapir 2.2.0): Archicad made the cut the other plane, the
+    # custom cut it had was lost, and Tapir answered failure all the same.
+    upright = {"details": {"isSlanted": False}}
+    reason = refusal(command, field, {field: {"cutType": cut}}, upright, (2, 2, 0))
+    assert cut in reason and "slanted" in reason
+    slanted = {"details": {"isSlanted": True}}
+    assert refusal(command, field, {field: {"cutType": cut}}, slanted, (2, 2, 0)) is None
+    made_slanted = {field: {"cutType": cut}, "isSlanted": True}
+    assert refusal(command, field, made_slanted, upright, (2, 2, 0)) is None
+    made_upright = {field: {"cutType": cut}, "isSlanted": False}
+    assert refusal(command, field, made_upright, slanted, (2, 2, 0)) is not None
+    custom = {field: {"cutType": "Custom", "customAngle": 0.4}}
+    assert refusal(command, field, custom, upright, (2, 2, 0)) is None
+
+
+def test_a_polygonal_geometry_type_is_refused_on_an_older_tapir():
+    # The field is old; the value is new, and an older Tapir's enum refuses it.
+    fields = {"geometryType": "Polygonal", "polygonOutline": _OUTLINE}
+    reason = refusal("ModifyWalls", "geometryType", fields, {}, (2, 1, 0))
+    assert "Polygonal" in reason and "2.2.0" in reason and "2.1.0" in reason
+    assert refusal("ModifyWalls", "geometryType", fields, {}, (2, 2, 0)) is None
+    assert refusal("ModifyWalls", "geometryType", {"geometryType": "Trapezoid"}, {},
+                   (2, 1, 0)) is None
+
+
 def test_completion():
     assert complete("ModifyObjects", "coordinates", {"x": 5.0}, OBJECT) == \
         {"x": 5.0, "y": 0, "z": 0}
