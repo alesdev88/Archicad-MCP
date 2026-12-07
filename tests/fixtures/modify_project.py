@@ -14,6 +14,7 @@ import copy
 from multiconn_archicad.errors import TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection
+from archicad_mcp.gateway.registry import build_registry
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
 from tests.fixtures.modify_elements import all_details, layers_answer, load
@@ -429,10 +430,45 @@ class ModifyProject:
                                          for _ in entries]}
         return {"executionResults": [{"success": True} for _ in entries]}
 
+    def execute_commands(self, p):
+        """ExecuteCommands as Tapir 2.2.0 answers it (live 07.12.2026, MCP-Test): the
+        commands run in order, as one undo step, through the handlers they reach on their
+        own (not recorded as calls of their own). The first that fails (an execution result
+        with success false, or an `elements` item with an error) stops the batch, Archicad
+        rolls back everything the batch did, and the answers up to and including the
+        failing one come back with `failure`. A command the schema's enum does not list is
+        refused before anything runs, with rolledBack false."""
+        self._raise_if("ExecuteCommands")
+        schema = build_registry()["ExecuteCommands"].input_schema
+        runnable = schema["properties"]["commands"]["items"]["properties"]["command"]["enum"]
+        for index, item in enumerate(p["commands"]):
+            if item["command"] not in runnable:
+                return {"success": False, "results": [], "rolledBack": False, "failure": {
+                    "commandIndex": index, "command": item["command"],
+                    "message": f"'{item['command']}' cannot run in a batch"}}
+        before = copy.deepcopy(self.elements), self.suspend
+        results = []
+        for index, item in enumerate(p["commands"]):
+            command = item["command"]
+            answer = self.core.tapir_responses[command](item.get("parameters"))
+            results.append({"command": command, "response": answer})
+            errors = [r.get("error") or {} for r in answer.get("executionResults", [])
+                      if not r.get("success")]
+            errors += [e["error"] for e in answer.get("elements", []) if "error" in e]
+            if errors:
+                self.elements, self.suspend = before
+                return {"success": False, "results": results, "rolledBack": True, "failure": {
+                    "commandIndex": index, "command": command,
+                    "message": f"'{command}' failed ({errors[0].get('message')}), so Archicad "
+                               "rolled back everything the batch did."}}
+        self._raise_if("ExecuteCommands", after=True)
+        return {"success": True, "results": results}
+
     def _write_handlers(self) -> dict:
         handlers = {"SetDetailsOfElements": self.set_details, "MoveElements": self.move,
                     "SetSuspendGroupsMode": self.set_suspend,
-                    "SetGDLParametersOfElements": self.set_parameters}
+                    "SetGDLParametersOfElements": self.set_parameters,
+                    "ExecuteCommands": self.execute_commands}
         for command, list_key in LIST_KEYS.items():
             handlers[command] = self.modify(command, list_key)
         handlers["ModifyPictures"] = self.modify_pictures

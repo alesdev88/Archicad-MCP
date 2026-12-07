@@ -773,13 +773,19 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "create_elements has the rules for reading a sketch. A commit reads the "
         "elements back: 'modified' counts what landed, 'failed' "
         "groups Archicad's refusals, 'not_applied' lists fields Archicad answered "
-        "success for but did not change."),
+        "success for but did not change. one_undo_step=true commits as one undo step "
+        "through Tapir 2.2.0's ExecuteCommands; if any command fails, Archicad rolls back "
+        "all of it (rolled_back, modified 0). A call it cannot carry (some types' commands, "
+        "pictures, leaves, a grouped keep_elevation move) is refused before anything is "
+        "sent, and the dry run says so."),
         **_tool_meta("Modify elements", read_only=False, destructive=True))
     @_guarded
     def modify_elements(changes: list[dict], dry_run: bool = True,
-                        replace_pictures: bool = False, port: int | None = None) -> dict:
+                        replace_pictures: bool = False, one_undo_step: bool = False,
+                        port: int | None = None) -> dict:
         return _modify.modify_elements(_conn(port), changes, dry_run, records=records,
-                                       replace_pictures=replace_pictures)
+                                       replace_pictures=replace_pictures,
+                                       one_undo_step=one_undo_step)
 
     from archicad_mcp.core import favorites as _favorites
 

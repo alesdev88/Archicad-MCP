@@ -673,18 +673,37 @@ def _hold_pictures(plan: Plan) -> None:
     plan.planned = [p for p in plan.planned if p.command != PICTURES]
 
 
+UNDO_STEP_REFUSED = ("nothing was sent: one_undo_step is set, and this call cannot go as "
+                     "one undo step (one_undo_step says why)")
+
+
 def modify_elements(conn: ArchicadConnection, changes, dry_run: bool = True,
                     records: PartRecords | None = None,
-                    replace_pictures: bool = False) -> dict:
+                    replace_pictures: bool = False, one_undo_step: bool = False) -> dict:
     """Plan the changes, then report the dry run or commit. A commit replaces a picture
     (ModifyPictures gives it a new GUID) only with `replace_pictures`; without it every
-    picture is skipped and the rest is sent."""
+    picture is skipped and the rest is sent.
+
+    With `one_undo_step` the commit goes as one ExecuteCommands call, which Archicad rolls
+    back whole when a command in it fails. A plan that needs what that call cannot carry
+    is refused before anything is sent, and the dry run says whether the call can go so.
+    """
     plan = plan_changes(conn, changes, records, replace_pictures)
     if isinstance(plan, dict):
         return plan
+    from archicad_mcp.core.modify_commit import commit, undo_step_check  # imports this module
     if dry_run:
-        return report_dry_run(plan)
+        out = report_dry_run(plan)
+        if one_undo_step:
+            # A picture is sent only with replace_pictures; without it the commit skips it.
+            sent = [p for p in plan.planned if replace_pictures or p.command != PICTURES]
+            out["one_undo_step"] = undo_step_check(conn, plan, sent)
+        return out
     if not replace_pictures:
         _hold_pictures(plan)
-    from archicad_mcp.core.modify_commit import commit  # imports this module
-    return commit(conn, plan)
+    if one_undo_step:
+        check = undo_step_check(conn, plan, plan.planned)
+        if not check["possible"]:
+            return {"dry_run": False, "requested": plan.requested, "modified": 0,
+                    "error": UNDO_STEP_REFUSED, "one_undo_step": check}
+    return commit(conn, plan, one_undo_step=one_undo_step)

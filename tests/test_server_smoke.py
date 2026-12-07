@@ -232,6 +232,25 @@ async def test_modify_elements_replaces_pictures_only_when_asked(monkeypatch):
     assert replaced["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
 
 
+async def test_modify_elements_commits_in_one_undo_step_when_asked(monkeypatch):
+    project = ModifyProject(version="2.2.0")
+    monkeypatch.setattr(server_mod, "get_connection", lambda port: project.connect())
+    change = {"changes": [{"guid": "SLAB-B", "thickness": 0.25}], "dry_run": False,
+              "one_undo_step": True}
+    async with Client(build_server(mode="full")) as client:
+        out = await _call(client, "modify_elements", change)
+    assert out["modified"] == 1
+    assert out["one_undo_step"] == {"undo_name": "modify_elements", "commands": 1}
+    [step] = project.sent("ExecuteCommands")
+    assert [c["command"] for c in step["commands"]] == ["ModifySlabs"]
+
+
+async def test_the_modify_description_names_one_undo_step():
+    text = " ".join((await _descriptions())["modify_elements"].split())
+    for words in ("one_undo_step=true", "ExecuteCommands", "rolled_back"):
+        assert words in text, words
+
+
 async def test_the_modify_description_names_the_curtain_wall_classes():
     text = " ".join((await _descriptions())["modify_elements"].split())
     assert ("From Tapir 2.2.0 a curtain wall takes frameClasses and panelClasses "
