@@ -198,16 +198,17 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
             by_request[frozenset(readable)].append(guid)
 
     table_count = 0
+    requests = list(by_request.items())
     fields = _table_fields(conn, parsed, ids) if by_request else {}
     if fields:
         # The table answers what these property reads would have asked, so it
         # is held to the same ceiling, request by request, before any read.
         for guids in by_request.values():
             check_property_ceiling(len(guids))
-        by_request, table_count = _read_table(conn, by_request, fields, cells)
+        requests, table_count = _read_table(conn, by_request, fields, cells)
 
     read_count = 0
-    for names, guids in by_request.items():
+    for names, guids in requests:
         report: dict = {}
         raw = fetch_property_cells(conn, guids, sorted(names),
                                    tapir_fallback=True, report=report)
@@ -276,24 +277,27 @@ def _table_fields(conn: ArchicadConnection, groups: list[CriteriaGroup],
 
 def _read_table(conn: ArchicadConnection, by_request: dict[frozenset[str], list[str]],
                 fields: dict[str, str], cells: dict[str, dict[str, Cell]],
-                ) -> tuple[dict[frozenset[str], list[str]], int]:
+                ) -> tuple[list[tuple[frozenset[str], list[str]]], int]:
     """Answer the `fields` properties from GetElementTable into `cells`.
 
-    Returns the property reads still needed, regrouped by what each element
-    still lacks, and how many elements were sent to the table. An element the
-    table did not answer keeps its whole request. A value is a string, as the
+    Returns the property reads still needed, each original request regrouped by
+    what its elements still lack, and how many elements were sent to the table.
+    An element the table did not answer keeps its whole request. What is left of
+    two requests is never merged into one read, which could pass the ceiling
+    where neither did. A value is a string, as the
     official read gives these two, and an empty one is a normal cell with no
     usable value, as the official read gives an empty Element ID.
     """
     wanted = {g: names & fields.keys() for names, guids in by_request.items() for g in guids}
     wanted = {g: names for g, names in wanted.items() if names}
     if not wanted:
-        return by_request, 0
+        return list(by_request.items()), 0
     columns = [field for name, field in fields.items()
                if any(name in names for names in wanted.values())]
     answered = fetch_table_fields(conn, list(wanted), columns)
-    rest: dict[frozenset[str], list[str]] = defaultdict(list)
+    rest: list[tuple[frozenset[str], list[str]]] = []
     for names, guids in by_request.items():
+        left_of_request: dict[frozenset[str], list[str]] = defaultdict(list)
         for g in guids:
             left = names
             row = answered.get(g)
@@ -302,7 +306,8 @@ def _read_table(conn: ArchicadConnection, by_request: dict[frozenset[str], list[
                     cells[g][name] = Cell("normal", row[fields[name]])
                 left = names - wanted.get(g, frozenset())
             if left:
-                rest[frozenset(left)].append(g)
+                left_of_request[frozenset(left)].append(g)
+        rest.extend(left_of_request.items())
     return rest, len(wanted)
 
 

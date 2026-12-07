@@ -517,3 +517,18 @@ def test_the_table_read_is_held_to_the_element_ceiling(monkeypatch):
         find_elements(conn, [{"element_types": ["Wall"], "comparisons": [
             prop(LAYER, "has_value")]}])
     assert calls(conn, "GetElementTable") == []
+
+
+def test_the_reads_left_after_the_table_are_not_merged_past_the_ceiling(monkeypatch):
+    # Before the table the walls (Element ID and height) and the zone (height) were two
+    # reads, each under the ceiling. What the table leaves of the walls' read must not
+    # join the zone's into one read the ceiling refuses.
+    monkeypatch.setattr(extract, "MAX_PROPERTY_FETCH_ELEMENTS", 2)
+    conn = _table_conn()
+    find_elements(conn, [
+        {"element_types": ["Wall"], "comparisons": [
+            prop(ELEMENT_ID, "has_value"), prop("General_Height", "has_value")]},
+        {"element_types": ["Zone"], "comparisons": [prop("General_Height", "has_value")]}])
+    reads = calls(conn, "API.GetPropertyValuesOfElements")
+    assert sorted(len(r["elements"]) for r in reads) == [1, 2]
+    assert len(calls(conn, "GetElementTable")) == 1
