@@ -26,7 +26,7 @@ taking the server down.
 | Field | Required | Default | Notes |
 |---|---|---|---|
 | `id` | yes | n/a | String, unique. This is what `run_rule` and `highlight_failures` take. |
-| `type` | yes | n/a | One of the eight below. |
+| `type` | yes | n/a | One of the ten below. |
 | `severity` | no | `error` | `error` or `warning`. Only `error` rules can fail the audit. |
 | `tags` | no | `[]` | Free-form. `audit_delivery_readiness(ruleset="…")` filters on these. |
 | `applies_to` | no | all elements | `{ element_type: Wall, where: [...] }`. Omit it, or use `*`, to match everything. |
@@ -242,9 +242,85 @@ a real project is not known yet, so the comparison runs only when `element_types
 for it. Needs a Tapir newer than 1.8.0 and Archicad 28; otherwise the rule reports
 `skipped`. Not tried live yet.
 
+### `unique-value`
+
+Fails every element whose value of a property another element in scope shares: duplicate
+Element IDs, door numbers, zone numbers.
+
+```yaml
+- id: door-ids-unique
+  type: unique-value
+  property: General_ElementID    # the Element ID
+  applies_to: { element_type: Door }
+  severity: error
+  tags: [delivery]
+```
+
+`property` (string, required), addressed as for `property-required`. Every element that
+shares a value fails, not only the second one, so `highlight_failures` shows all of them.
+Values compare exactly, as text: `D01` and `d01` differ, and so do `D01` and `D01 ` with a
+trailing space. A blank value, or an element the property is not available for, is no
+duplicate; `property-required` is the check for those. The message counts the elements
+and the repeated values, and names up to five of the values, the most frequent first.
+
+### `value-pattern`
+
+Fails every element whose value of a property does not match a regular expression: a
+naming or numbering scheme.
+
+```yaml
+- id: door-ids-follow-scheme
+  type: value-pattern
+  property: General_ElementID
+  pattern: 'D-\d{3}'             # the whole value: D-001, not XD-001 or D-0012
+  allow_blank: false             # optional, the default
+  applies_to: { element_type: Door }
+  severity: warning
+```
+
+`pattern` (regex, required) is applied with `re.fullmatch`, so it must match the **whole**
+value and needs no `^` or `$`. That is unlike `layer-compliance`, whose `re.match` anchors
+at the start only. An invalid regex is a load error. Write it in single quotes: in a
+double-quoted YAML string a backslash starts an escape, and `"\d"` does not parse.
+`allow_blank` (optional, default `false`): a blank value, or an element the property is not
+available for, fails unless it is `true`. The message counts the failing elements, says
+how many of them are blank, and names up to five of the values that do not match.
+
+### How `unique-value` and `value-pattern` read
+
+With Tapir 2.2.0 or newer, a rule whose `applies_to` names an element type and no `where`
+(or no scope at all) asks Tapir's `GetPropertyValueSummary` for the property's distinct
+values, how many elements have each, and up to 20 of those elements. No element's value
+then goes through `GetPropertyValuesOfElements`, the read that can crash Archicad 29, and
+the answer stays small on a large model. A failing value with more than 20 elements is
+listed with `GetElementsByCriteria`, as are the elements the property is not available
+for when blanks fail; each listing must find as many elements as the summary counted.
+
+Everywhere else the rule reads the property element by element, as `property-required`
+does, under the same element ceiling:
+
+- on a Tapir older than 2.2.0, or with a `where` clause, which the summary cannot filter by
+- for a property whose values are not text: the summary gives a number or an option as
+  Archicad displays it ("3 000"), where the element read gives a number in SI units, so the
+  two could disagree on those
+- when the summary lists only part of the values: more than 1000 repeated values for
+  `unique-value`, more than 1000 distinct values for `value-pattern`
+- when a listing finds another number of elements than the summary counted, or more
+  elements are blank than the summary names
+- when Archicad refuses the summary
+
+The verdict is the same either way. Each result says which read answered in `via`:
+`GetPropertyValueSummary`, or `GetPropertyValuesOfElements` followed by the reason the
+summary was not used. The summary reads every element of the type inside Tapir, without
+the element ceiling; whether that read shares the fault of the official one is not known.
+
+The values a message names are model data. In `verdicts` mode the message leaves them out
+and keeps the counts. An issue `create_issues_from_failures` files keeps them in its name,
+in the project.
+
 ## Custom rules
 
-For anything the eight types cannot express, drop a `custom_rules.py` into the
+For anything the ten types cannot express, drop a `custom_rules.py` into the
 same directory and expose a module-level `RULES` list:
 
 ```python
@@ -331,6 +407,8 @@ never takes the server down.
   the score down but never fail the audit.
 - **`guids`**: feed these to `highlight_failures` to see them in the Archicad
   window, or `create_issues_from_failures` to file them as issues. Both need Tapir.
+- **`via`**: on `unique-value` and `value-pattern` only, which read answered (see
+  [above](#how-unique-value-and-value-pattern-read)).
 
 Skipped rules (an IFC rule with no Tapir, say) are excluded from the score rather
 than counted as failures.

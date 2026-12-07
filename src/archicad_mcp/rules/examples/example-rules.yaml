@@ -23,3 +23,18 @@
   type: library-parts-loaded
   severity: error
   tags: [delivery]
+
+- id: door-ids-unique
+  type: unique-value
+  property: General_ElementID    # the Element ID
+  applies_to: { element_type: Door }
+  severity: warning
+  tags: [delivery]
+
+- id: door-ids-no-stray-spaces
+  type: value-pattern
+  property: General_ElementID
+  pattern: '\S(.*\S)?'           # re.fullmatch: not blank, no space at either end
+  applies_to: { element_type: Door }
+  severity: warning
+  tags: [delivery]
