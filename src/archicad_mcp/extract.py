@@ -8,7 +8,7 @@ from typing import Iterable
 from multiconn_archicad.errors import APIErrorBase, TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
-from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ZoneInfo
+from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ValueRead, ZoneInfo
 from archicad_mcp.tapir_requirements import _key, installed_version
 
 # Verified against a live Archicad 29.0 model (2026-07-16):
@@ -831,11 +831,29 @@ def _fetch_floor_indices(conn, guids: list[str]) -> dict[str, int | None]:
     return out
 
 
+def _with_element_read(needs: frozenset[str], property_names: frozenset[str],
+                       element_types: frozenset[str] | None, queries: list):
+    """needs, property_names and element_types widened to read the property of each
+    ValueQuery in `queries` element by element, over the query's element type (every
+    type for None) on top of what the other rules read."""
+    types = {q.element_type for q in queries}
+    if None in types:
+        scope = None
+    elif "elements" not in needs:
+        # No other rule reads elements, so element_types narrows nothing yet.
+        scope = frozenset(types)
+    else:
+        scope = None if element_types is None else element_types | types
+    return (needs | {"elements", "properties"},
+            property_names | {q.property for q in queries}, scope)
+
+
 def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
                    property_names: frozenset[str] = frozenset(),
                    element_types: frozenset[str] | None = None,
                    collision_queries: frozenset = frozenset(),
-                   ifc_story_types: frozenset[str] = frozenset()) -> ModelSnapshot:
+                   ifc_story_types: frozenset[str] = frozenset(),
+                   value_queries: frozenset = frozenset()) -> ModelSnapshot:
     """Build a ModelSnapshot fetching only what `needs` demands.
 
     When `element_types` is given, the per-element data (types, properties,
@@ -846,7 +864,20 @@ def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
     independent of this filter. `collision_queries` (core.collisions
     CollisionQuery) are answered when `needs` has "collisions", once each.
     `ifc_story_types` are the types whose IFC story "ifc_structure" reads.
+    `value_queries` (rules.types ValueQuery) are answered first, when `needs` has
+    "value_summary", by GetPropertyValueSummary; a query it cannot answer adds its
+    property and element type to the element read, for its rule to judge.
     """
+    value_reads = None
+    if "value_summary" in needs:
+        # Imported here: core.value_summary imports this module.
+        from archicad_mcp.core.value_summary import read_value_summary
+        value_reads = {q: read_value_summary(conn, q) for q in sorted(value_queries, key=repr)}
+        unanswered = [q for q, read in value_reads.items() if not isinstance(read, ValueRead)]
+        if unanswered:
+            needs, property_names, element_types = _with_element_read(
+                needs, frozenset(property_names), element_types, unanswered)
+
     elements: tuple[ElementInfo, ...] = ()
     layers: tuple[str, ...] = ()
     zones: tuple[ZoneInfo, ...] = ()
@@ -933,4 +964,4 @@ def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
 
     return ModelSnapshot(elements=elements, layers=layers, zones=zones, ifc_properties=ifc,
                          collisions=collisions, missing_parts=missing_parts,
-                         ifc_structure=ifc_structure)
+                         ifc_structure=ifc_structure, value_reads=value_reads)

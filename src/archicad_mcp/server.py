@@ -34,6 +34,7 @@ from archicad_mcp.rules.engine import (
     ifc_story_types,
     property_needs,
     run_rules,
+    value_queries,
 )
 from archicad_mcp.rules.loader import load_rules
 from archicad_mcp.rules.types import Verdict
@@ -124,6 +125,8 @@ def build_server(
     mcp = FastMCP("archicad-mcp")
     loaded = load_rules(rules_dir)
     default_port = port
+    # Verdicts mode leaves out the model values a rule's message names.
+    model_data = mode == "full"
     # Carried on the server so main() can report it without loading rules twice.
     mcp.archicad_rule_count = len(loaded.rules)
     mcp.archicad_rule_errors = len(loaded.errors)
@@ -151,7 +154,8 @@ def build_server(
         snapshot = build_snapshot(conn, data_needs(rules), property_needs(rules),
                                   element_types=element_type_scope(rules),
                                   collision_queries=collision_queries(rules),
-                                  ifc_story_types=ifc_story_types(rules))
+                                  ifc_story_types=ifc_story_types(rules),
+                                  value_queries=value_queries(rules))
         return run_rules(rules, snapshot)
 
     # ---------- Tier 1: verdict tools (both modes) ----------
@@ -208,14 +212,14 @@ def build_server(
     @_guarded
     def run_rule(rule_id: str, port: int | None = None) -> dict:
         rules = _rules_subset(rule_id=rule_id)
-        return _verdict_for(rules, port).to_dict()
+        return _verdict_for(rules, port).to_dict(model_data)
 
     @mcp.tool(description="Run all loaded QA rules (optionally only those tagged with "
                           "'ruleset') against the open model. Returns a scored verdict.",
               **_tool_meta("Audit delivery readiness", read_only=True, destructive=False))
     @_guarded
     def audit_delivery_readiness(ruleset: str | None = None, port: int | None = None) -> dict:
-        return _verdict_for(_rules_subset(ruleset=ruleset), port).to_dict()
+        return _verdict_for(_rules_subset(ruleset=ruleset), port).to_dict(model_data)
 
     @mcp.tool(description="Run only the IFC-related QA rules to check IFC export "
                           "readiness. Requires the Tapir add-on for IFC data.",
@@ -226,7 +230,7 @@ def build_server(
         if not ifc_rules:
             return {"error": "No IFC rules configured. Add 'ifc-property-required' or "
                              "'ifc-spatial-structure' rules to your rules directory."}
-        return _verdict_for(ifc_rules, port).to_dict()
+        return _verdict_for(ifc_rules, port).to_dict(model_data)
 
     highlight_text = ("Highlight the elements failing a rule in the Archicad window and "
                       "zoom to them (zoom=false to leave the view). Highlights every story "
