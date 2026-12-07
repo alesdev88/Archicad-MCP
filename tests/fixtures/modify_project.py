@@ -35,6 +35,7 @@ LIST_KEYS = {
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
     "ModifyCurtainWallPanels": "panelsWithDetails",
+    "ModifyCurtainWallClasses": "curtainWallsWithClasses",
 }
 # The key an item names its element by, where it is not elementId.
 ID_KEYS = {"ModifyCurtainWallPanels": "panelId"}
@@ -72,6 +73,9 @@ class ModifyProject:
         # error it answers each element with when set.
         self.parameter_writes: list[dict] = []
         self.parameter_error: dict | None = None
+        # ModifyCurtainWallClasses: (GUID, list, classIndex) of the classes whose change
+        # Archicad answers success for and does not keep.
+        self.unkept_classes: set[tuple[str, str, int]] = set()
         # Elements FilterElements IsEditable passes but the details read does not
         # find: floor-plan labels seen from a Layout (28.09.2026). Seen from the
         # floor plan, layout Drawings and section-only Objects are found by the
@@ -92,7 +96,8 @@ class ModifyProject:
                 {"index": 1, "name": "Generic", "guid": "A8836EE9-5C72-492B-A7F6-30EFED26B3EE"},
                 {"index": 5, "name": "Slab 250", "guid": "C0000000-0000-0000-0000-000000000250"}],
             "Surface": [
-                {"index": 7, "name": "Paint - White", "guid": "5A000000-0000-0000-0000-000000000007"}],
+                {"index": 7, "name": "Paint - White", "guid": "5A000000-0000-0000-0000-000000000007"},
+                {"index": 12, "name": "Glass - Blue", "guid": "5A000000-0000-0000-0000-000000000012"}],
             "Line": [
                 {"index": 1, "name": "Solid Line", "guid": "28A7C677-9234-418F-9E4D-D10C22581DF6"},
                 {"index": 4, "name": "Dashed", "guid": "11111111-0000-0000-0000-000000000004"}],
@@ -364,6 +369,34 @@ class ModifyProject:
         self._raise_if("ModifyPictures", after=True)
         return {"elements": out}
 
+    def modify_classes(self, p):
+        """ModifyCurtainWallClasses as its definition describes it (Tapir 2.2.0): each item
+        picks a class of the curtain wall by classIndex or className, and only the given
+        fields change (a frameContour key by key)."""
+        self._raise_if("ModifyCurtainWallClasses")
+        results = []
+        for item in p["curtainWallsWithClasses"]:
+            guid = item["elementId"]["guid"]
+            if ("ModifyCurtainWallClasses", guid) in self.fail:
+                results.append({"success": False,
+                                "error": self.fail[("ModifyCurtainWallClasses", guid)]})
+                continue
+            details = self.elements[guid]["details"]
+            for name in ("frameClasses", "panelClasses"):
+                for change in item.get(name, []):
+                    [kept] = [c for c in details[name]
+                              if c["classIndex"] == change.get("classIndex", c["classIndex"])
+                              and c["className"] == change.get("className", c["className"])]
+                    if (guid, name, kept["classIndex"]) in self.unkept_classes:
+                        continue
+                    for key, value in change.items():
+                        if key == "frameContour":
+                            kept[key].update(value)
+                        elif key not in ("classIndex", "className"):
+                            kept[key] = copy.deepcopy(value)
+            results.append({"success": True})
+        return {"executionResults": results}
+
     def move(self, p):
         self._raise_if("MoveElements")
         results = []
@@ -403,6 +436,7 @@ class ModifyProject:
         for command, list_key in LIST_KEYS.items():
             handlers[command] = self.modify(command, list_key)
         handlers["ModifyPictures"] = self.modify_pictures
+        handlers["ModifyCurtainWallClasses"] = self.modify_classes
         return handlers
 
 

@@ -42,13 +42,57 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
                                   "Worksheet", "Hatch", "PolyLine", "AngleDimension",
-                                  "RadialDimension", "CurtainWallPanel", "Picture"}
+                                  "RadialDimension", "CurtainWallPanel", "Picture",
+                                  "CurtainWall"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
 
 
 def test_a_panel_takes_only_its_class():
     assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
     assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
+
+
+CW = D["CW-1"]                            # frame classes 4 and 5, panel classes 1 and 2
+CLASSES = "ModifyCurtainWallClasses"
+
+
+def test_a_curtain_wall_takes_only_its_class_lists():
+    assert TYPE_COMMANDS["CurtainWall"] == CLASSES
+    assert allowed_fields(CLASSES) == {"frameClasses", "panelClasses"}
+    assert "elementId" not in item_schema(CLASSES).get("required", [])
+
+
+@pytest.mark.parametrize("field", ["thickness", "height", "frames", "panels"])
+def test_a_curtain_walls_other_fields_go_through_modify_curtain_walls(field):
+    assert refusal(CLASSES, field, {field: 1}, CW, (2, 2, 0)) == (
+        "modify_elements changes a curtain wall's frameClasses and panelClasses only; send "
+        "its other settings with execute_write_api_command (ModifyCurtainWalls)")
+
+
+@pytest.mark.parametrize("field", ["frameClasses", "panelClasses"])
+def test_curtain_wall_classes_are_refused_before_tapir_2_2_0(field):
+    assert refusal(CLASSES, field, {field: []}, CW, (2, 1, 0)) == (
+        "ModifyCurtainWallClasses arrived in Tapir 2.2.0, and this Archicad has 2.1.0; "
+        "install_tapir updates it")
+    assert refusal(CLASSES, field, {field: []}, CW, (2, 2, 0)) is None
+
+
+def test_curtain_wall_classes_are_read_by_class():
+    frames = current_value(CLASSES, "frameClasses", CW)
+    assert list(frames) == ["4 (Mullion 60)", "5 (Transom 50)"]
+    assert frames["4 (Mullion 60)"]["frameContour"]["a1"] == 0.03
+    assert list(current_value(CLASSES, "panelClasses", CW)) == ["1 (Glass)", "2 (Spandrel)"]
+    assert current_value(CLASSES, "panelClasses", {"details": {}}) is None
+    assert compared(CLASSES, "frameClasses") and compared(CLASSES, "panelClasses")
+
+
+def test_a_class_change_warns_that_the_whole_class_takes_it():
+    assert side_effects(CLASSES, {"frameClasses": [], "panelClasses": []}, CW) == [
+        "every frame of a changed frame class in this curtain wall takes the new values; "
+        "a frame customized apart from its class keeps its own",
+        "every panel of a changed panel class in this curtain wall takes the new values; "
+        "a panel customized apart from its class keeps its own"]
+    assert len(side_effects(CLASSES, {"panelClasses": []}, CW)) == 1
 
 
 def test_a_picture_takes_its_settings_and_answers_elements():

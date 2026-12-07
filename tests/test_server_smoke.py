@@ -232,6 +232,12 @@ async def test_modify_elements_replaces_pictures_only_when_asked(monkeypatch):
     assert replaced["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
 
 
+async def test_the_modify_description_names_the_curtain_wall_classes():
+    text = " ".join((await _descriptions())["modify_elements"].split())
+    assert ("From Tapir 2.2.0 a curtain wall takes frameClasses and panelClasses "
+            "(ModifyCurtainWallClasses") in text
+
+
 async def test_the_modify_description_names_the_new_types_and_the_picture_replacement():
     text = " ".join((await _descriptions())["modify_elements"].split())
     for words in ("hatches", "polylines", "angle and radial dimensions", "pictures",

@@ -1,5 +1,5 @@
 {
- "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails, PictureDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions, or pictures. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. PICTURE-1 and PICTURE-2 are 1 x 1 m pictures on layer 48 with draw order 5, as the picture placed on MCP-Test for the probe of 01.12.2026; their names and pixel sizes are placeholders. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
+ "_source": "Written from the bundled Tapir 1.5.9 schemas (WallDetails, WindowDoorDetails, RoofDetails, TextDetails, MorphDetails, BeamDetails, CurtainWallDetails, HatchDetails, PolylineDetails, AngleDimensionDetails, RadialDimensionDetails, CurtainWallPanelDetails, PictureDetails), NOT recorded: MCP-Test has no walls, doors, windows, roofs, texts, morphs, beams, curtain walls, curtain wall panels, hatches, polylines, angle or radial dimensions, or pictures. PANEL-1, PANEL-0 (deleted, classIndex 0) and PANEL-C (customized, classIndex -1) are panels of CW-1 (ModifyProject.owners); their className is a placeholder. CW-1's frameClasses and panelClasses follow the Tapir 2.2.0 CurtainWallFrameClass and CurtainWallPanelClass schemas (panel class 1 is the panels' Glass); their other names and values are placeholders. PICTURE-1 and PICTURE-2 are 1 x 1 m pictures on layer 48 with draw order 5, as the picture placed on MCP-Test for the probe of 01.12.2026; their names and pixel sizes are placeholders. Attribute GUIDs like B0000000-0000-0000-0000-0000000C0C0E are placeholders. SLAB-B is the recorded SLA - 001 made Basic (buildingMaterialId, thickness 0.2): MCP-Test's slabs are all Composite, and thickness only applies to a Basic slab (seen live 19.10.2026).",
  "elements": {
   "WALL-1": {
    "type": "Wall",
@@ -431,7 +431,45 @@
    "layerIndex": 54,
    "drawIndex": 7,
    "id": "CW - 001",
-   "details": {}
+   "details": {
+    "frameClasses": [
+     {
+      "classIndex": 4,
+      "className": "Mullion 60",
+      "frameContour": {
+       "a1": 0.03,
+       "a2": 0.03,
+       "b1": 0.1,
+       "b2": 0.05
+      }
+     },
+     {
+      "classIndex": 5,
+      "className": "Transom 50",
+      "frameContour": {
+       "a1": 0.025,
+       "a2": 0.025,
+       "b1": 0.08,
+       "b2": 0.05
+      }
+     }
+    ],
+    "panelClasses": [
+     {
+      "classIndex": 1,
+      "className": "Glass",
+      "thickness": 0.024,
+      "outerSurfaceId": {
+       "guid": "5A000000-0000-0000-0000-000000000012"
+      }
+     },
+     {
+      "classIndex": 2,
+      "className": "Spandrel",
+      "thickness": 0.05
+     }
+    ]
+   }
   },
   "HATCH-1": {
    "type": "Hatch",
