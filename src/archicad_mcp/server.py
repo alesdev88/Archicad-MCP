@@ -326,8 +326,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "'not_read' lists the properties nothing could read on some elements, with "
         "the reason (the official API refuses them, and Tapir 2.0.0 or newer was not "
         "there or did not answer); such a pair matches no operator, so check it before "
-        "trusting a count. Property comparisons read values in the server (no API filters by "
-        "property); a read spanning more than the element ceiling is refused, "
+        "trusting a count. Property comparisons read values in the server, not through "
+        "Tapir's property criteria; a read spanning more than the element ceiling is refused, "
         "so narrow with element_types, story or classification first."),
               **_tool_meta("Find elements by criteria", read_only=True, destructive=False))
     @_guarded
