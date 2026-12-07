@@ -54,6 +54,24 @@ TYPE_FETCH_CHUNK = 2000
 # MEP route "Unknown".
 UNTYPED = "Unknown"
 
+# The types, in Tapir's element type enum, of the parts that make up another
+# element: a beam's or column's segments, a curtain wall's segments, frames,
+# panels, junctions and accessories, a stair's treads, risers and structure, and
+# a railing's rails, posts, balusters, panels, segments, nodes, ends and
+# connections. Tapir's GetAllElements lists them beside the element they belong
+# to; the official API answers 7203 for each.
+SUB_ELEMENT_TYPES = frozenset({
+    "BeamSegment", "ColumnSegment",
+    "CurtainWallSegment", "CurtainWallFrame", "CurtainWallPanel", "CurtainWallJunction",
+    "CurtainWallAccessory",
+    "Riser", "Tread", "StairStructure",
+    "RailingToprail", "RailingHandrail", "RailingRail", "RailingPost", "RailingInnerPost",
+    "RailingBaluster", "RailingPanel", "RailingSegment", "RailingNode", "RailingBalusterSet",
+    "RailingPattern", "RailingToprailEnd", "RailingHandrailEnd", "RailingRailEnd",
+    "RailingToprailConnection", "RailingHandrailConnection", "RailingRailConnection",
+    "RailingEndFinish",
+})
+
 # Per-element error codes of the official API.GetTypesOfElements (live, AC
 # 29/5101, 2026-09-28). 7203 "Element not supported" means the element exists
 # and the official API has no type for it; 7204 "Element not found" means it

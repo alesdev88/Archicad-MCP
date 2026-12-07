@@ -5,7 +5,6 @@ import functools
 import os
 import sys
 import threading
-from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -23,9 +22,10 @@ from archicad_mcp.connection import (
     get_connection,
 )
 from archicad_mcp.core import save as _save
+from archicad_mcp.core.model_summary import model_summary
 from archicad_mcp.core.project import scrub_credentials
 from archicad_mcp.core.query_schema import GroupSpec, groups_to_dicts
-from archicad_mcp.extract import build_snapshot, coverage_of, owned_objects
+from archicad_mcp.extract import build_snapshot
 from archicad_mcp.rules.engine import (
     collision_queries,
     data_needs,
@@ -170,9 +170,14 @@ def build_server(
 
     @mcp.tool(description="Aggregate element counts. by_type is always returned "
                           "(cheap and safe). Set include_layer_story=true to also "
-                          "break down by layer and story, which reads a property "
-                          "across every element and is refused on very large models "
-                          "(can crash Archicad). Counts only, never element data. "
+                          "break down by layer and story. Counts only, never element "
+                          "data. With Tapir 2.2.0 or newer Tapir's GetModelSummary "
+                          "counts it all (counted_by says so) and reads no property: "
+                          "sub-elements (beam and column segments, curtain wall, stair "
+                          "and railing parts) are counted apart in 'parts', and "
+                          "include_layer_story adds by_renovation_status. Without it, "
+                          "include_layer_story reads a property across every element "
+                          "and is refused on very large models (can crash Archicad). "
                           "'coverage' says what element_count spans: 'whole-plan' "
                           "with the Tapir add-on, 'model-elements-only' without it "
                           "(then it is NOT a project total). 'owned_parts' counts apart "
@@ -183,25 +188,7 @@ def build_server(
     def get_model_summary(include_layer_story: bool = False,
                           port: int | None = None) -> dict:
         conn = get_connection(port if port is not None else default_port)
-        needs = frozenset({"elements", "properties", "story"}) if include_layer_story \
-            else frozenset({"elements"})
-        snapshot = build_snapshot(conn, needs=needs)
-        owned = owned_objects(conn, [e.guid for e in snapshot.elements
-                                     if e.element_type == "Object"])
-        by_type = Counter(e.element_type for e in snapshot.elements if e.guid not in owned)
-        result = {"element_count": len(snapshot.elements),
-                  "by_type": dict(by_type), **coverage_of(conn)}
-        if owned:
-            # GDL parts of a stair or another element, which the official API types
-            # Object: counted apart so by_type's Object is what was placed as one.
-            result["owned_parts"] = {"Object": len(owned)}
-        if include_layer_story:
-            by_layer = Counter(e.layer for e in snapshot.elements if e.layer)
-            by_story = Counter(str(e.story) for e in snapshot.elements
-                               if e.story is not None)
-            result["by_layer"] = dict(by_layer)
-            result["by_story"] = dict(by_story)
-        return result
+        return model_summary(conn, include_layer_story)
 
     @mcp.tool(description="List loaded QA rules (id, type, severity, tags) and any "
                           "rule-file load errors.",
