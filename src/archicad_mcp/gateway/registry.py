@@ -93,6 +93,11 @@ def numeric_exclusive_bounds(schema):
     the limit, so they read that true as the number 1 and refuse a 0.2 m wall.
     A bound true becomes the limit it qualified; a bound false is dropped, the
     limit then being inclusive as draft 4 meant.
+
+    From Tapir 2.2.0 they say "minimum": 0, "not": {"enum": [0]} instead. That
+    validates the same, but a refusal then reads "0 should not be valid under
+    {'enum': [0.0]}"; as an exclusive bound it reads "less than or equal to the
+    minimum of 0". Values the "not" excludes besides the bounds are kept in it.
     """
     if isinstance(schema, list):
         return [numeric_exclusive_bounds(item) for item in schema]
@@ -104,7 +109,31 @@ def numeric_exclusive_bounds(schema):
             continue
         if out.pop(exclusive) and inclusive in out:
             out[exclusive] = out.pop(inclusive)
+    _bounds_excluded_by_not(out)
     return out
+
+
+def _bounds_excluded_by_not(schema: dict) -> None:
+    """Rewrite in place a "not": {"enum": [...]} that excludes the schema's own
+    numeric minimum or maximum as exclusive bounds."""
+    excluded = schema.get("not")
+    if not isinstance(excluded, dict) or set(excluded) != {"enum"} \
+            or not isinstance(excluded["enum"], list):
+        return
+    values = list(excluded["enum"])
+    for exclusive, inclusive in _EXCLUSIVE_BOUNDS:
+        bound = schema.get(inclusive)
+        if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+            continue
+        same = [v for v in values
+                if not isinstance(v, bool) and isinstance(v, (int, float)) and v == bound]
+        if same:
+            values = [v for v in values if v not in same]
+            schema[exclusive] = schema.pop(inclusive)
+    if not values:
+        del schema["not"]
+    elif len(values) != len(excluded["enum"]):
+        schema["not"] = {"enum": values}
 
 
 def _resolve_refs(schema, definitions, seen=None):

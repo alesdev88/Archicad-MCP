@@ -55,10 +55,39 @@ def test_no_schema_keeps_a_boolean_exclusive_bound():
     ({"exclusiveMinimum": 0}, {"exclusiveMinimum": 0}),
     ({"properties": {"exclusiveMinimum": {"type": "boolean"}}},
      {"properties": {"exclusiveMinimum": {"type": "boolean"}}}),
+    # Tapir 2.2.0 writes an excluded bound as the bound plus "not" that value.
+    ({"type": "number", "minimum": 0.0, "not": {"enum": [0.0]}},
+     {"type": "number", "exclusiveMinimum": 0.0}),
+    ({"minimum": 0.0, "maximum": 180.0, "not": {"enum": [0.0, 180.0]}},
+     {"exclusiveMinimum": 0.0, "exclusiveMaximum": 180.0}),
+    ({"minimum": 0.0, "maximum": 6.28, "not": {"enum": [0.0]}},
+     {"exclusiveMinimum": 0.0, "maximum": 6.28}),
+    # A "not" that excludes anything else is kept as it is.
+    ({"minimum": 0, "not": {"enum": [0, 5]}}, {"exclusiveMinimum": 0, "not": {"enum": [5]}}),
+    ({"minimum": 0, "not": {"enum": ["0"]}}, {"minimum": 0, "not": {"enum": ["0"]}}),
+    ({"minimum": 0, "not": {"type": "integer"}}, {"minimum": 0, "not": {"type": "integer"}}),
+    ({"properties": {"minimum": {"type": "number"}, "not": {"enum": [0]}}},
+     {"properties": {"minimum": {"type": "number"}, "not": {"enum": [0]}}}),
 ])
 def test_draft4_exclusive_bounds_become_numbers(draft4, current):
     from archicad_mcp.gateway.registry import numeric_exclusive_bounds
     assert numeric_exclusive_bounds(draft4) == current
+
+
+def test_no_schema_excludes_its_own_bound_with_not():
+    """An excluded bound reads as one: a refusal says 'minimum', not 'should not be
+    valid under {'enum': [0.0]}'."""
+    def bounds_by_not(schema):
+        if isinstance(schema, list):
+            return sum(bounds_by_not(s) for s in schema)
+        if not isinstance(schema, dict):
+            return 0
+        own = schema.get("not")
+        hit = isinstance(own, dict) and any(
+            schema.get(b) in (own.get("enum") or []) for b in ("minimum", "maximum")
+            if isinstance(schema.get(b), (int, float)))
+        return int(hit) + sum(bounds_by_not(v) for v in schema.values())
+    assert bounds_by_not([c.input_schema for c in build_registry().values()]) == 0
 
 
 def test_local_overlay_commands_are_registered():

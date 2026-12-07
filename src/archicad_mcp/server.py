@@ -558,7 +558,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "arcs, circles, polylines, splines, hatches, hotspots, texts or labels into that "
         "layout's, section's or other view's database instead of the active window's; "
         "on Tapir 2.1.0 and newer it also puts level dimensions into a floor plan, "
-        "worksheet or detail."),
+        "worksheet or detail. From Tapir 2.2.0 an item takes drawIndex, its Display "
+        "Order level (1 to 14), in the same undo step."),
               **_tool_meta("Create elements", read_only=False, destructive=True))
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,

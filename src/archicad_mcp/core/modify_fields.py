@@ -117,6 +117,22 @@ FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
     ("ModifyBeams", "begCut"): (2, 1, 0),
     ("ModifyBeams", "endCut"): (2, 1, 0),
     ("ModifySections", "mainCoordinates"): (2, 1, 0),
+    ("ModifyColumns", "begCut"): (2, 2, 0),
+    ("ModifyColumns", "endCut"): (2, 2, 0),
+    ("ModifyWalls", "polygonOutline"): (2, 2, 0),
+    ("ModifyWalls", "polygonArcs"): (2, 2, 0),
+}
+# Values a field took only from a later Tapir than the field: an older one's enum
+# refuses them, and with them the element's whole change.
+VALUE_SINCE: dict[tuple[str, str, str], tuple[int, int, int]] = {
+    ("ModifyWalls", "geometryType", "Polygonal"): (2, 2, 0),
+}
+# End cuts Archicad does not keep unless the element is slanted. Live 07.12.2026 (AC 29,
+# Tapir 2.2.0, MCP-Test): it made the cut the other plane, the custom cut the element had
+# was lost, and Tapir answered failure all the same. A create of these fails cleanly.
+_CUT_NEEDS_SLANT: dict[str, tuple[str, str, str]] = {
+    "ModifyColumns": ("Vertical", "an upright column", "Horizontal"),
+    "ModifyBeams": ("Horizontal", "a level beam", "Vertical"),
 }
 
 COMMON_FIELDS = frozenset({"story", "layer", "draw_order", "keep_elevation", "id"})
@@ -186,6 +202,7 @@ _REFUSED: dict[tuple[str, str], str] = {
 # Fields Tapir ignores unless the outline is sent with them.
 _NEEDS_OUTLINE: dict[tuple[str, str], str] = {
     ("ModifySlabs", "polygonArcs"): "polygonOutline",
+    ("ModifyWalls", "polygonArcs"): "polygonOutline",
     ("ModifyRoofs", "polygonArcs"): "polygonOutline",
     ("ModifyRoofs", "holes"): "polygonOutline",
     ("ModifyMeshes", "polygonArcs"): "polygonCoordinates",
@@ -195,6 +212,8 @@ _NEEDS_OUTLINE: dict[tuple[str, str], str] = {
     ("ModifyHatches", "holes"): "coordinates",
     ("ModifyPolylines", "arcs"): "coordinates",
 }
+# Of those, the ones Tapir refuses rather than ignores (live 07.12.2026, Tapir 2.2.0).
+_REFUSED_WITHOUT_OUTLINE = frozenset({("ModifyWalls", "polygonArcs")})
 _POSITIVE_ONLY: dict[str, frozenset[str]] = {
     "ModifyMeshes": frozenset({"contourPen", "levelPen", "lineTypeIndex"}),
 }
@@ -346,6 +365,19 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     if since is not None and tapir < since:
         return (f"{command} takes {field} from Tapir {'.'.join(map(str, since))}, and this "
                 f"Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
+    value = fields.get(field)
+    since = VALUE_SINCE.get((command, field, value)) if isinstance(value, str) else None
+    if since is not None and tapir < since:
+        return (f"{command} takes {field} {value} from Tapir {'.'.join(map(str, since))}, "
+                f"and this Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
+    cut = _CUT_NEEDS_SLANT.get(command)
+    if cut is not None and field in ("begCut", "endCut") and isinstance(value, dict) \
+            and value.get("cutType") == cut[0] and "slantAngle" not in fields \
+            and not fields.get("isSlanted", details.get("isSlanted", True)):
+        return (f"Archicad keeps a {cut[0]} cut only on a slanted element; on {cut[1]} it "
+                f"makes the cut {cut[2]} and the cut it had is lost, though the change is "
+                "reported as failed. Set isSlanted true in the same change, or give "
+                "another cut")
     if (command, field) == ("ModifyCurtainWallPanels", "classIndex"):
         if _number(fields.get(field)) and fields[field] < 1:
             return ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "
@@ -362,6 +394,9 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     partner = _NEEDS_OUTLINE.get((command, field))
     if partner is not None and partner not in fields \
             and not (command == "ModifyMeshes" and tapir >= MESH_PARTS_FIXED_IN):
+        if (command, field) in _REFUSED_WITHOUT_OUTLINE:
+            return (f"Tapir refuses {field} without {partner} in the same change: its "
+                    "indices refer to the outline's points")
         return f"Tapir ignores {field} unless {partner} is sent too"
     if field in _POSITIVE_ONLY.get(command, ()) and _number(fields.get(field)) \
             and fields[field] <= 0:
