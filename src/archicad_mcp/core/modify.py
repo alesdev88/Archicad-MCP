@@ -11,6 +11,10 @@ anything is sent. The design is docs/superpowers/specs/2026-10-19-modify-element
 
 A change may give `placement` for a placed learned part instead of the Tapir fields
 it works out (core.modify_placement); planning turns it into those fields first.
+
+A curtain wall takes its frameClasses and panelClasses (ModifyCurtainWallClasses): each
+item picks one of the classes the curtain wall's read lists and goes out by its
+classIndex, and the dry run shows the given fields per class.
 """
 from __future__ import annotations
 
@@ -192,6 +196,16 @@ def _validator(command: str):
     return jsonschema.validators.validator_for(schema)(schema)
 
 
+def _schema_refusal(command: str, item: dict) -> str | None:
+    """Why the command's item schema refuses `item`, or None."""
+    error = best_match(_validator(command).iter_errors(item))
+    if error is None:
+        return None
+    path = ".".join(str(part) for part in error.absolute_path)
+    return (f"{command} refuses '{path}': {error.message}" if path
+            else f"{command} refuses these fields: {error.message}")
+
+
 def _resolve(field_name: str, value, ctx: _Context):
     """(the value to send, the value to show) for attribute fields given by name."""
     if field_name in mf.ATTRIBUTE_FIELDS and isinstance(value, str):
@@ -291,6 +305,80 @@ def _plan_common(p: Planned, fields: dict, ctx: _Context) -> None:
         p.expected["id"] = p.element_id
 
 
+def _pick_class(name: str, item: dict, classes: list[dict]) -> dict:
+    """The class of the curtain wall a class item picks by classIndex, className or both;
+    a name matches as layer names do (exact first, then trimmed and caseless)."""
+    word = mf.CLASS_LISTS[name]
+    listing = ", ".join(mf.class_label(c) for c in classes)
+    has = (f"its {word} classes are {listing}" if classes
+           else f"it has no {'custom ' if word == 'frame' else ''}{word} classes")
+    by_index = by_name = None
+    if "classIndex" in item:
+        by_index = next((c for c in classes if c.get("classIndex") == item["classIndex"]), None)
+        if by_index is None:
+            raise _Skip(f"{name}: this curtain wall has no {word} class {item['classIndex']}; "
+                        f"{has}")
+    if "className" in item:
+        named = [{"name": c.get("className") or "", "index": c.get("classIndex")}
+                 for c in classes]
+        try:
+            index = _match_name(item["className"], named, f"{word} class")["index"]
+        except _Skip as skip:
+            raise _Skip(f"{name}: {skip}; {has}") from None
+        by_name = next(c for c in classes if c.get("classIndex") == index)
+    if by_index is None and by_name is None:
+        raise _Skip(f"{name}: each item picks its {word} class by classIndex or className")
+    if by_index is not None and by_name is not None and by_index is not by_name:
+        raise _Skip(f"{name}: classIndex {item['classIndex']} is "
+                    f"'{by_index.get('className')}', not '{item['className']}'")
+    return by_index or by_name
+
+
+def _shown_class_field(key: str, value, given, ctx: _Context):
+    """A class field as the dry run shows it: a surface by name, an object by the keys
+    the caller gave."""
+    if key in mf.ATTRIBUTE_FIELDS:
+        return "not overridden" if value is None else _shown_current(key, value, ctx)
+    return _project(value, given)
+
+
+def _plan_classes(p: Planned, name: str, value, ctx: _Context) -> None:
+    """A curtain wall's frameClasses or panelClasses: each item picks one of its classes
+    and goes out by its classIndex with the fields it gives, surfaces given by name
+    resolved. The dry run and the read compare per class ("4 (Mullion 60)")."""
+    command, word = mf.CURTAIN_WALL_CLASSES, mf.CLASS_LISTS[name]
+    fields = mf.class_fields(name)
+    if isinstance(value, list):
+        value = [{k: _resolve(k, v, ctx)[0] if k in fields else v for k, v in item.items()}
+                 if isinstance(item, dict) else item for item in value]
+    refused = _schema_refusal(command, {name: value})
+    if refused is not None:
+        raise _Skip(refused)
+    if not value:
+        raise _Skip(f"{name} lists no class to change")
+    classes = (p.entry.get("details") or {}).get(name)
+    if not isinstance(classes, list):
+        raise _Skip(f"{name}: GetDetailsOfElements does not list this curtain wall's {word} "
+                    "classes (Archicad could not return them), so none can be picked")
+    sent, current, new, expected = [], {}, {}, {}
+    for item in value:
+        picked = _pick_class(name, item, classes)
+        label = mf.class_label(picked)
+        given = {k: v for k, v in item.items() if k in fields}
+        if label in expected:
+            raise _Skip(f"{name}: {word} class {label} is given twice")
+        if not given:
+            raise _Skip(f"{name}: {word} class {label} is given without a field to change")
+        sent.append({"classIndex": picked["classIndex"], **given})
+        expected[label] = given
+        current[label] = {k: _shown_class_field(k, picked.get(k), v, ctx)
+                          for k, v in given.items()}
+        new[label] = {k: _shown_class_field(k, v, v, ctx) for k, v in given.items()}
+    p.item[name] = sent
+    p.display[name] = {"current": current, "new": new}
+    p.expected[name] = expected
+
+
 PICTURE_UNCHANGED = ("nothing to change: every field already has this value, and "
                      "ModifyPictures would replace the picture anyway")
 
@@ -308,6 +396,9 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         if name not in allowed:
             raise _Skip(f"{command} has no field '{name}'; it takes: "
                         f"{', '.join(sorted(allowed))}")
+        if command == mf.CURTAIN_WALL_CLASSES:
+            _plan_classes(p, name, value, ctx)
+            continue
         sent, shown = _resolve(name, value, ctx)
         sent = mf.complete(command, name, sent, p.entry)
         p.item[name] = sent
@@ -321,15 +412,13 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
                            "new": mf.summarize(new)}
         if mf.compared(command, name):
             p.expected[name] = mf.expected_read(command, name, sent, p.entry)
-    error = best_match(_validator(command).iter_errors(p.item))
-    if error is not None:
-        path = ".".join(str(part) for part in error.absolute_path)
-        raise _Skip(f"{command} refuses '{path}': {error.message}" if path
-                    else f"{command} refuses these fields: {error.message}")
+    refused = _schema_refusal(command, p.item)
+    if refused is not None:
+        raise _Skip(refused)
     if not ctx.conn.tapir_command_available(command):
         since = build_registry()[command].version
         raise _Skip(f"the installed Tapir ({_version_text(ctx.tapir)}) has no {command}; "
-                    f"it arrived in Tapir {since}")
+                    f"it arrived in Tapir {since}; install_tapir updates it")
     # ModifyPictures replaces the picture even when nothing changes, so a change the
     # read-back would find landed already is not sent.
     if command in mf.ELEMENT_ANSWERS and set(p.item) <= set(p.expected) and all(

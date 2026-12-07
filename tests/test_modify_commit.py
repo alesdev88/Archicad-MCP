@@ -263,6 +263,58 @@ def test_a_panel_class_archicad_refused_is_reported():
     assert project.elements["PANEL-1"]["details"]["classIndex"] == 1
 
 
+# ---------- curtain wall classes (ModifyCurtainWallClasses, Tapir 2.2.0) ----------
+
+def test_curtain_wall_classes_are_sent_by_index_and_read_back():
+    project = ModifyProject(version="2.2.0")
+    white = project.attribute_guid("Surface", "Paint - White")
+    out = _commit(project, [{"guid": "CW-1", "layer": "Finish - Floor",
+                             "frameClasses": [{"className": "Transom 50",
+                                               "frameContour": {"b1": 0.12}}],
+                             "panelClasses": [{"classIndex": 2, "thickness": 0.06,
+                                               "edgeSurfaceId": "Paint - White"}]}])
+    assert project.sent("ModifyCurtainWallClasses") == [{"curtainWallsWithClasses": [{
+        "elementId": {"guid": "CW-1"},
+        "frameClasses": [{"classIndex": 5, "frameContour": {"b1": 0.12}}],
+        "panelClasses": [{"classIndex": 2, "thickness": 0.06, "edgeSurfaceId": {"guid": white}}],
+    }]}]
+    names = project.command_names()
+    assert names.index("SetDetailsOfElements") < names.index("ModifyCurtainWallClasses")
+    assert out["modified"] == 1
+    assert not {"failed", "not_applied", "partly_applied", "unverified"} & set(out)
+    details = project.elements["CW-1"]["details"]
+    assert details["frameClasses"][1]["frameContour"] == {"a1": 0.025, "a2": 0.025,
+                                                          "b1": 0.12, "b2": 0.05}
+    assert details["panelClasses"][1]["edgeSurfaceId"] == {"guid": white}
+
+
+def test_a_class_archicad_did_not_keep_is_not_applied():
+    project = ModifyProject(version="2.2.0")
+    project.unkept_classes = {("CW-1", "panelClasses", 1)}
+    out = _commit(project, [{"guid": "CW-1",
+                             "frameClasses": [{"classIndex": 4, "frameContour": {"a1": 0.035}}],
+                             "panelClasses": [{"classIndex": 1, "thickness": 0.03},
+                                              {"classIndex": 2, "thickness": 0.06}]}])
+    assert out["modified"] == 0
+    assert out["not_applied"] == [{"field": "panelClasses", "count": 1, "sample": [{
+        "guid": "CW-1",
+        "sent": {"1 (Glass)": {"thickness": 0.03}, "2 (Spandrel)": {"thickness": 0.06}},
+        "read": {"1 (Glass)": {"thickness": 0.024}, "2 (Spandrel)": {"thickness": 0.06}}}]}]
+    assert out["partly_applied"] == {"count": 1, "guids": ["CW-1"]}
+
+
+def test_a_class_change_archicad_refused_is_reported():
+    project = ModifyProject(version="2.2.0")
+    project.fail = {("ModifyCurtainWallClasses", "CW-1"): {
+        "code": 1, "message": "Archicad did not keep the thickness of panel class 1"}}
+    out = _commit(project, [{"guid": "CW-1",
+                             "panelClasses": [{"classIndex": 1, "thickness": 0.03}]}])
+    assert out["modified"] == 0 and "not_applied" not in out
+    assert out["failed"] == [{
+        "code": 1, "message": "Archicad did not keep the thickness of panel class 1",
+        "count": 1, "sample": [{"guid": "CW-1", "command": "ModifyCurtainWallClasses"}]}]
+
+
 def test_commit_with_everything_skipped_sends_nothing():
     project = ModifyProject()
     out = _commit(project, [{"guid": "NOPE", "layer": "Finish - Floor"}])

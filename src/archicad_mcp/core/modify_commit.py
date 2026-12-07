@@ -34,7 +34,7 @@ from archicad_mcp.core.element_data import (
     error_fields,
     group_failures,
 )
-from archicad_mcp.core.modify import Plan, Planned, _grouped_warnings, _read_details
+from archicad_mcp.core.modify import Plan, Planned, _grouped_warnings, _project, _read_details
 from archicad_mcp.core.mutate import _group
 from archicad_mcp.core.part_placement import write_leaf_state
 from archicad_mcp.extract import PROPERTY_FETCH_CHUNK
@@ -315,8 +315,10 @@ def _judge(run: _Run, p: Planned, read: dict, levels: dict[int, float],
                 f"{command} stopped before Archicad answered "
                 f"({error_fields(run.stopped)['message']}), and {found}"))
             continue
+        # An object shows the read of the keys sent: a curtain wall's classes read whole.
         verdict.not_applied.setdefault(name, []).append(
-            {"guid": p.guid, "sent": expected, "read": mf.summarize(actual)})
+            {"guid": p.guid, "sent": expected,
+             "read": mf.summarize(_project(actual, expected))})
     for name in p.item:
         if name not in p.expected and p.command in sent:
             verdict.count_unverified(name)
