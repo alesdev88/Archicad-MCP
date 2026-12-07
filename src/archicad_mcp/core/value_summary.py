@@ -24,18 +24,21 @@ from __future__ import annotations
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp import extract
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.extract import resolve_property_ids
 from archicad_mcp.rules.types import ValueQuery, ValueRead
 
 SUMMARY = "GetPropertyValueSummary"
 CRITERIA = "GetElementsByCriteria"
+COUNT = "GetModelSummary"
 # The most values one summary lists (the schema's maximum), and the samples per value
 # (also the schema's maximum), so that few values need a listing of their own.
 MAX_VALUES = 1000
 SAMPLES = 20
 
 NO_SUMMARY = "this Tapir has no GetPropertyValueSummary (2.2.0 or newer)"
+NO_COUNT = "this Tapir cannot count the elements first (GetModelSummary)"
 UNRESOLVED = "the property did not resolve to an id"
 NO_DEFINITION = "Archicad did not describe the property's definition"
 NOT_TEXT = ("the property's values are not text, and the summary gives them as Archicad "
@@ -55,6 +58,8 @@ def read_value_summary(conn: ArchicadConnection, query: ValueQuery) -> ValueRead
     """The elements `query` lists, with their values, or why the summary was not used."""
     if not conn.tapir_command_available(SUMMARY):
         return NO_SUMMARY
+    if not conn.tapir_command_available(COUNT):
+        return NO_COUNT
     try:
         return _read(conn, query)
     except _NotUsed as exc:
@@ -70,6 +75,7 @@ def _read(conn: ArchicadConnection, query: ValueQuery) -> ValueRead:
     if not isinstance(pid, dict) or not isinstance(pid.get("guid"), str):
         raise _NotUsed(UNRESOLVED)
     _require_text(conn, pid)
+    _within_ceiling(conn, query)
     request: dict = {"properties": [{"propertyId": pid}],
                      "minCount": 2 if query.pattern is None else 1,
                      "maxValues": MAX_VALUES, "samplesPerValue": SAMPLES}
@@ -103,6 +109,20 @@ def _read(conn: ArchicadConnection, query: ValueQuery) -> ValueRead:
             out.update(dict.fromkeys(_listing(conn, query, pid, {"operator": "isNotAvailable"},
                                               summary["notAvailableCount"]), ""))
     return ValueRead(values=out)
+
+
+def _within_ceiling(conn: ArchicadConnection, query: ValueQuery) -> None:
+    """The summary reads the property of every element in the scope inside Archicad, as
+    the element read does, and whether that read shares the official one's crash is not
+    known; so it is held to the same ceiling. Past it, the element read refuses the rule as
+    it did before the summary existed."""
+    request = {"filter": {"types": [query.element_type]}} if query.element_type else {}
+    count = conn.tapir(COUNT, request)["elementCount"]
+    if not isinstance(count, int) or isinstance(count, bool):
+        raise _NotUsed(SHAPE)
+    if count > extract.MAX_PROPERTY_FETCH_ELEMENTS:
+        raise _NotUsed(f"its {count} elements are more than the property read ceiling "
+                       f"({extract.MAX_PROPERTY_FETCH_ELEMENTS})")
 
 
 def _require_text(conn: ArchicadConnection, pid: dict) -> None:

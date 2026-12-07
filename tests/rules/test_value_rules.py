@@ -17,7 +17,8 @@ from multiconn_archicad.errors import TapirCommandError
 import archicad_mcp.server as server_mod
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core import value_summary
-from archicad_mcp.extract import build_snapshot
+from archicad_mcp import extract
+from archicad_mcp.extract import PropertyFetchTooWideError, build_snapshot
 from archicad_mcp.rules.builtin.unique_value import UniqueValueRule
 from archicad_mcp.rules.builtin.value_pattern import ValuePatternRule
 from archicad_mcp.rules.engine import (
@@ -46,6 +47,7 @@ OTHER = "OFFICE/Wall Type"
 OTHER_PID = "aaaaaaaa-0000-0000-0000-000000000003"
 SUMMARY = "GetPropertyValueSummary"
 CRITERIA = "GetElementsByCriteria"
+MODEL_SUMMARY = "GetModelSummary"
 ELEMENT_READ = "API.GetPropertyValuesOfElements"
 
 
@@ -332,6 +334,8 @@ class Model:
             "GetAllElements": self._all,
             SUMMARY: self._summary,
             CRITERIA: self._criteria,
+            MODEL_SUMMARY: lambda p: {"elementCount": len(self._scope(
+                (p.get("filter") or {}).get("types")))},
         }
         self.core = FakeCore(official=official, tapir=tapir)
         return ArchicadConnection(19723, core=self.core)
@@ -461,6 +465,29 @@ def test_a_pattern_asks_for_every_value_of_every_type():
     [asked] = model.calls(SUMMARY)
     assert "filter" not in asked
     assert asked["minCount"] == 1 and asked["maxValues"] == 1000
+
+
+def test_the_summary_is_held_to_the_property_read_ceiling(monkeypatch):
+    # The summary reads every element of the type inside Archicad, as the element read
+    # does; past the ceiling neither is sent, and the rule is refused as before.
+    monkeypatch.setattr(extract, "MAX_PROPERTY_FETCH_ELEMENTS", 2)
+    model = Model({"d01": ("Door", "A"), "d02": ("Door", "A"), "d03": ("Door", "B")})
+    with pytest.raises(PropertyFetchTooWideError):
+        run(model, unique())
+    assert model.calls(SUMMARY) == [] and model.calls(ELEMENT_READ) == []
+
+
+def test_the_scope_is_counted_before_the_summary():
+    model = Model(plan())
+    run(model, unique())
+    assert model.calls(MODEL_SUMMARY) == [{"filter": {"types": ["Door"]}}]
+
+
+def test_without_a_count_the_summary_is_not_used():
+    model = Model({"d01": ("Door", "A"), "d02": ("Door", "A")}, missing=[MODEL_SUMMARY])
+    result = run(model, unique())
+    assert result.failing_guids == ("d01", "d02")
+    assert model.calls(SUMMARY) == [] and "GetPropertyValuesOfElements" in result.via
 
 
 def test_a_value_past_the_samples_is_listed_by_criteria():
