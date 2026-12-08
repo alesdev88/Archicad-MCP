@@ -13,6 +13,8 @@ from archicad_mcp.rules.builtin.ifc_structure import IfcSpatialStructureRule
 from archicad_mcp.rules.builtin.layer_compliance import LayerComplianceRule
 from archicad_mcp.rules.builtin.library_parts import LibraryPartsLoadedRule
 from archicad_mcp.rules.builtin.property_required import PropertyRequiredRule
+from archicad_mcp.rules.builtin.unique_value import UniqueValueRule
+from archicad_mcp.rules.builtin.value_pattern import ValuePatternRule
 from archicad_mcp.rules.builtin.zone_checks import ZoneNumberRequiredRule
 from archicad_mcp.rules.engine import Rule
 from archicad_mcp.rules.types import RuleConfigError
@@ -26,6 +28,8 @@ RULE_TYPES: dict[str, type] = {
     "no-collisions": NoCollisionsRule,
     "library-parts-loaded": LibraryPartsLoadedRule,
     "ifc-spatial-structure": IfcSpatialStructureRule,
+    "unique-value": UniqueValueRule,
+    "value-pattern": ValuePatternRule,
 }
 
 EXAMPLES_DIR = Path(__file__).parent / "examples"

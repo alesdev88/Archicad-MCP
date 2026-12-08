@@ -23,3 +23,9 @@
   type: library-parts-loaded
   severity: error
   tags: [delivery]
+
+
+# unique-value and value-pattern (duplicate IDs, naming schemes) are not run by default:
+# where Tapir's GetPropertyValueSummary cannot answer, they read a property across every
+# element of their type, which the default audit otherwise never does. docs/rules.md has
+# examples to copy into an office rules folder.

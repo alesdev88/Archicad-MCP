@@ -31,6 +31,15 @@ made in an older Archicad needs File > Save As once, as does one never saved, an
 the tool does no Save As itself. `file_updated` says whether the file on disk
 changed. On a Teamwork project it saves your local copy and sends nothing.
 
+`get_model_summary` counts the elements by type, and with `include_layer_story` by
+layer, story and renovation status. On Tapir 2.2.0 it asks Tapir's `GetModelSummary`:
+one call and no property read, with sub-elements (a beam's segments, a curtain wall's
+frames and panels, stair and railing parts) under `parts` and the GDL objects that belong
+to another element (zone stamps, stair parts) under `owned_parts`. Live on a model of
+78,583 elements it gave the same total as the element-by-element count in 0.8 s instead
+of 8 s, and the layer and story breakdown that the old path refuses at the property read
+ceiling.
+
 `highlight_failures` zooms to the failures as well as highlighting them; a rule
 with no failures removes the highlight. Rules are described in
 [Writing rules](rules.md).
@@ -42,6 +51,8 @@ groups of comparisons, AND or OR within a group, OR between groups, an
 element-type filter per group, 22 operators including string matching,
 classification branch tests and the four senses of "empty". Story comparisons
 need no element read on Tapir 1.7.3, so they have no element ceiling there.
+On Tapir 2.2.0, comparisons on the Element ID and the layer name are answered from
+Tapir's `GetElementTable` without a property read (`table_reads` in the result).
 `search_definitions` is the step before it: a fuzzy, accent-insensitive search
 over property and attribute definitions that returns the exact address the
 other tools accept and whether the value can be written. Both are documented in
@@ -115,6 +126,25 @@ same. The dry run warns about each picture, and `replaced` in the result lists
 `guid` and `new_guid` of every picture replaced. MEP elements stay in the
 gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
 command from the type.
+
+On Tapir 2.2.0 a curtain wall takes `frameClasses` and `panelClasses`: its custom frame
+classes (4 and up) and its panel classes (1 and up), each picked by `classIndex` or
+`className`, with only the given fields changed (a frame contour's `a1`, `a2`, `b1`,
+`b2`; a panel's `thickness` and surfaces, by name or GUID). Every frame or panel of the
+class in that curtain wall takes the change. No other curtain wall field goes through
+this tool; `ModifyCurtainWalls` is in the gateway. Live on Archicad 29, frame contours
+and panel thickness landed and read back; a panel class surface did not: Archicad
+accepted it and applied nothing, and the commit lists it under `failed`.
+
+`one_undo_step=true` (Tapir 2.2.0) sends the whole commit as one `ExecuteCommands`: one
+Undo in Archicad takes it all back, and it is all or nothing. When one change fails,
+Archicad rolls back everything, `modified` is 0, `rolled_back` is true, `failed` names
+what failed and `not_changed` the rest. A call that needs a command `ExecuteCommands`
+does not run (beams, columns, doors, windows, stairs, railings, markers, labels,
+dimensions, curtain walls and their panels, pictures), the door and window leaf write,
+or Suspend Groups switched for a move is refused before anything is sent, and the dry
+run says whether the call can go as one step. Without it a commit stays best effort,
+one undo step per command.
 
 `apply_favorites` makes elements match an office favourite: "make these 40 doors
 Internal Door". Without a favourite it lists the ones that fit. The dry run

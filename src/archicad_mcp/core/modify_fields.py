@@ -34,6 +34,12 @@ The ones a caller cannot see from the schemas:
   `elements` (the new elementId or an error per item) instead of executionResults.
   The old GUID no longer reads; layer and draw order survive; SetDetailsOfElements
   refuses a picture (live on MCP-Test, 01.12.2026, Tapir 2.0.2).
+* ModifyCurtainWallClasses (Tapir 2.2.0) changes a curtain wall's class defaults, not
+  the curtain wall: each frame and panel of a changed class takes the new values, except
+  those customized apart from their class. Its classes are the custom frame classes
+  (4 and up) and the panel classes (1 and up) GetDetailsOfElements lists for the curtain
+  wall, picked by classIndex or className; Tapir reads the change back itself and
+  answers failure when Archicad did not keep it (its bundled definition says so).
 """
 from __future__ import annotations
 
@@ -58,6 +64,8 @@ TYPE_COMMANDS: dict[str, str] = {
     "Hatch": "ModifyHatches", "PolyLine": "ModifyPolylines",
     "AngleDimension": "ModifyAngleDimensions", "RadialDimension": "ModifyRadialDimensions",
     "CurtainWallPanel": "ModifyCurtainWallPanels", "Picture": "ModifyPictures",
+    # Tapir 2.2.0: a curtain wall's frame and panel classes, nothing else of its own.
+    "CurtainWall": "ModifyCurtainWallClasses",
 }
 
 LIST_KEYS: dict[str, str] = {
@@ -74,6 +82,7 @@ LIST_KEYS: dict[str, str] = {
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
     "ModifyCurtainWallPanels": "panelsWithDetails", "ModifyPictures": "picturesWithDetails",
+    "ModifyCurtainWallClasses": "curtainWallsWithClasses",
 }
 
 # The key a command's item names its element by, where it is not elementId.
@@ -122,6 +131,10 @@ FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
     ("ModifyWalls", "polygonOutline"): (2, 2, 0),
     ("ModifyWalls", "polygonArcs"): (2, 2, 0),
 }
+# Commands sent only from the Tapir release that brought them. A build of Tapir's main
+# before it may register the command with another schema, so the version is checked as
+# well as the registration.
+COMMAND_SINCE: dict[str, tuple[int, int, int]] = {"ModifyCurtainWallClasses": (2, 2, 0)}
 # Values a field took only from a later Tapir than the field: an older one's enum
 # refuses them, and with them the element's whole change.
 VALUE_SINCE: dict[tuple[str, str, str], tuple[int, int, int]] = {
@@ -158,6 +171,8 @@ ATTRIBUTE_FIELDS: dict[str, str] = {
     "cutLineType": "Line", "uncutLineType": "Line", "overheadLineType": "Line",
     "sectionFillId": "Fill", "coverFillType": "Fill",
     "contourLineTypeId": "Line", "fillId": "Fill",
+    # A curtain wall panel class's surfaces (ModifyCurtainWallClasses panelClasses).
+    "outerSurfaceId": "Surface", "innerSurfaceId": "Surface", "edgeSurfaceId": "Surface",
 }
 # Fields that hold an attribute index rather than an AttributeId.
 INDEX_ATTRIBUTE_FIELDS: dict[str, str] = {"lineTypeIndex": "Line"}
@@ -184,6 +199,15 @@ RELATIVE_Z_FIELDS: dict[str, frozenset[str]] = {
 }
 
 _NOT_SETTABLE = frozenset({"elementId", "panelId", "floorIndex"})
+
+CURTAIN_WALL_CLASSES = "ModifyCurtainWallClasses"
+# The class lists it takes, with the word for their classes, and the fields of a class
+# item that pick its class rather than change it.
+CLASS_LISTS: dict[str, str] = {"frameClasses": "frame", "panelClasses": "panel"}
+_CLASS_PICKS = frozenset({"classIndex", "className"})
+_CURTAIN_WALL_OTHER = ("modify_elements changes a curtain wall's frameClasses and panelClasses "
+                       "only; send its other settings with execute_write_api_command "
+                       "(ModifyCurtainWalls)")
 
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
@@ -319,6 +343,18 @@ def allowed_fields(command: str) -> frozenset[str]:
     return frozenset(_item_schema(command).get("properties", {})) - _NOT_SETTABLE
 
 
+def class_fields(field: str) -> frozenset[str]:
+    """The fields a class item of a curtain wall's `field` (frameClasses, panelClasses)
+    changes, without the classIndex and className that pick its class."""
+    item = _item_schema(CURTAIN_WALL_CLASSES)["properties"][field]["items"]
+    return frozenset(item["properties"]) - _CLASS_PICKS
+
+
+def class_label(item: dict) -> str:
+    """A curtain wall class as the reports name it: its index and name, "4 (Mullion 60)"."""
+    return f"{item.get('classIndex')} ({item.get('className')})"
+
+
 def wire_item(command: str, item: dict) -> dict:
     """One element's fields under the names the command takes."""
     aliases = _ALIASES.get(command, {})
@@ -359,6 +395,12 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     details = entry.get("details") or {}
     if field == "elementId" or field == ID_KEYS.get(command):
         return f"the element is addressed by 'guid'; leave {field} out"
+    if command == CURTAIN_WALL_CLASSES and field not in CLASS_LISTS:
+        return _CURTAIN_WALL_OTHER
+    since = COMMAND_SINCE.get(command)
+    if since is not None and tapir < since:
+        return (f"{command} arrived in Tapir {'.'.join(map(str, since))}, and this Archicad "
+                f"has {'.'.join(map(str, tapir))}; install_tapir updates it")
     if (command, field) in _REFUSED:
         return _REFUSED[(command, field)]
     since = FIELD_SINCE.get((command, field))
@@ -459,6 +501,12 @@ def current_value(command: str, field: str, entry: dict):
             return None
         return {"x": position.get("x"), "y": position.get("y"),
                 "z": details.get("zCoordinate")}
+    if command == CURTAIN_WALL_CLASSES:
+        # By class, so a read compares on the classes and fields that were sent.
+        classes = details.get(field)
+        if not isinstance(classes, list):
+            return None
+        return {class_label(c): copy.deepcopy(c) for c in classes if isinstance(c, dict)}
     if command == "ModifyRoofs" and field == "levels":
         levels = details.get("levels")
         if not isinstance(levels, list):
@@ -570,6 +618,12 @@ def side_effects(command: str, fields: dict, entry: dict,
             and details.get("classIndex") == -1:
         out.append("the panel's own settings are replaced by those of class "
                    f"{fields['classIndex']}")
+    if command == CURTAIN_WALL_CLASSES:
+        for name, word in CLASS_LISTS.items():
+            if name in fields:
+                out.append(f"every {word} of a changed {word} class in this curtain wall takes "
+                           f"the new values; a {word} customized apart from its class keeps "
+                           "its own")
     if command == "ModifyHatches":
         for pen, colour, side in _HATCH_PEN_COLOURS:
             rgb = details.get(colour)

@@ -14,6 +14,8 @@ from archicad_mcp.extract import (
     BUILTIN_LAYER,
     BUILTIN_ZONE_NAME,
     BUILTIN_ZONE_NUMBER,
+    ELEMENT_TABLE,
+    TABLE_FIELDS,
     PropertyFetchTooWideError,
     build_snapshot,
 )
@@ -207,12 +209,38 @@ def test_find_elements_by_type_and_layer_agrees_with_a_direct_read(conn, model_t
     not_on_top = [{"property": BUILTIN_LAYER, "operator": "not_equal", "value": top_layer}]
     payload = find_elements(conn, [{"element_types": [model_type], "comparisons": on_top}])
     assert payload["count"] == expected
-    assert payload["property_reads"] == everything["count"]
+    if conn.tapir_command_available(ELEMENT_TABLE):
+        # Tapir 2.2.0 answers the layer from GetElementTable, not a property read.
+        assert payload["table_reads"] == everything["count"]
+        assert payload["property_reads"] == 0
+    else:
+        assert payload["property_reads"] == everything["count"]
     none = find_elements(conn, [{"element_types": [model_type], "comparisons": on_top + not_on_top}])
     assert none["count"] == 0
     either = find_elements(conn, [{"element_types": [model_type], "logical_operator": "or",
                                    "comparisons": on_top + not_on_top}])
     assert either["count"] == everything["count"]
+
+
+def test_element_table_strings_equal_the_official_read(conn, model_type):
+    """find_elements answers the Element ID and the layer from GetElementTable
+    on the assumption that its strings are the official read's values, and
+    that an empty string is an empty value or a property that is not
+    available. Checked element by element over one type."""
+    from archicad_mcp.core.query import find_elements
+    from archicad_mcp.extract import fetch_property_cells, fetch_table_fields
+    if not conn.tapir_command_available(ELEMENT_TABLE):
+        pytest.skip("Tapir has no GetElementTable (2.2.0 or newer)")
+    guids = find_elements(conn, [{"element_types": [model_type]}])["guids"]
+    names = list(TABLE_FIELDS)
+    official = fetch_property_cells(conn, guids, names, tapir_fallback=True)
+    table = fetch_table_fields(conn, guids, [TABLE_FIELDS[n] for n in names])
+    assert set(table) == set(guids)
+    for guid in guids:
+        for name in names:
+            cell, text = official[guid][name], table[guid][TABLE_FIELDS[name]]
+            expected = cell.get("value") if cell.get("status") == "normal" else ""
+            assert text == expected, (guid, name, cell, text)
 
 
 def test_find_elements_story_and_classification_need_no_property_read(conn, model_type):

@@ -100,11 +100,13 @@ def test_unknown_field_lists_the_allowed_ones():
 
 
 def test_layer_only_change_on_a_type_without_a_command():
-    # HATCH-1 has a command now, so the command-less case is the curtain wall.
-    out = _dry(ModifyProject(), [{"guid": "CW-1", "layer": "Shell - General"}])
-    assert _planned(out, "CW-1")["changes"]["layer"]["new"] == "Shell - General"
-    out = _dry(ModifyProject(), [{"guid": "CW-1", "thickness": 0.2}])
-    assert "only story, layer, draw_order and id" in _reason(out, "CW-1")
+    # Hatches and curtain walls have a command now, so the command-less case is a zone.
+    project = ModifyProject()
+    zone = _element(project, "ZONE-1", "Zone")
+    out = _dry(project, [{"guid": zone, "layer": "Shell - General"}])
+    assert _planned(out, zone)["changes"]["layer"]["new"] == "Shell - General"
+    out = _dry(project, [{"guid": zone, "thickness": 0.2}])
+    assert "only story, layer, draw_order and id" in _reason(out, zone)
 
 
 @pytest.mark.parametrize("guid, field, value, current", [
@@ -240,6 +242,149 @@ def test_only_panels_ask_for_their_curtain_wall():
     _dry(project, [{"guid": SLAB_B, "thickness": 0.25}, {"guid": "PANEL-1", "classIndex": 2}])
     assert project.sent("GetHierarchicalElementOwners") == [
         {"elements": [{"elementId": {"guid": "PANEL-1"}}], "ownerMode": "root"}]
+
+
+# Curtain wall classes (ModifyCurtainWallClasses, Tapir 2.2.0): CW-1 has frame classes
+# 4 (Mullion 60) and 5 (Transom 50), and panel classes 1 (Glass, outer surface Glass - Blue)
+# and 2 (Spandrel, no surface overridden).
+
+def _classes(**fields):
+    return [{"guid": "CW-1", **fields}]
+
+
+def test_curtain_wall_classes_show_current_and_new_per_class():
+    project = ModifyProject(version="2.2.0")
+    out = _dry(project, _classes(
+        frameClasses=[{"classIndex": 4, "frameContour": {"a1": 0.035, "a2": 0.035}}],
+        panelClasses=[{"className": "Glass", "thickness": 0.03, "outerSurfaceId": "Paint - White"},
+                      {"classIndex": 2, "innerSurfaceId": "Glass - Blue"}]))
+    changes = _planned(out, "CW-1")["changes"]
+    assert changes["frameClasses"] == {
+        "current": {"4 (Mullion 60)": {"frameContour": {"a1": 0.03, "a2": 0.03}}},
+        "new": {"4 (Mullion 60)": {"frameContour": {"a1": 0.035, "a2": 0.035}}}}
+    assert changes["panelClasses"] == {
+        "current": {"1 (Glass)": {"thickness": 0.024, "outerSurfaceId": "Glass - Blue"},
+                    "2 (Spandrel)": {"innerSurfaceId": "not overridden"}},
+        "new": {"1 (Glass)": {"thickness": 0.03, "outerSurfaceId": "Paint - White"},
+                "2 (Spandrel)": {"innerSurfaceId": "Glass - Blue"}}}
+    assert _warnings(out, "CW-1") == [
+        "every frame of a changed frame class in this curtain wall takes the new values; "
+        "a frame customized apart from its class keeps its own",
+        "every panel of a changed panel class in this curtain wall takes the new values; "
+        "a panel customized apart from its class keeps its own"]
+    assert not [name for name, _ in project.core.calls if name.startswith(WRITES)]
+
+
+def test_a_curtain_wall_class_goes_out_by_its_index_with_surfaces_by_guid():
+    project = ModifyProject(version="2.2.0")
+    changes = _classes(panelClasses=[{"className": " glass ", "thickness": 0.03,
+                                      "outerSurfaceId": "Paint - White",
+                                      "edgeSurfaceId": {"guid": project.attribute_guid(
+                                          "Surface", "Glass - Blue")}}])
+    [planned] = plan_changes(project.connect(), changes).planned
+    assert planned.command == "ModifyCurtainWallClasses"
+    assert planned.item == {"panelClasses": [{
+        "classIndex": 1, "thickness": 0.03,
+        "outerSurfaceId": {"guid": project.attribute_guid("Surface", "Paint - White")},
+        "edgeSurfaceId": {"guid": project.attribute_guid("Surface", "Glass - Blue")}}]}
+    shown = _planned(_dry(project, changes), "CW-1")["changes"]["panelClasses"]
+    assert shown["new"]["1 (Glass)"]["edgeSurfaceId"] == "Glass - Blue"
+
+
+@pytest.mark.parametrize("fields, reason", [
+    ({"panelClasses": [{"classIndex": 3, "thickness": 0.03}]},
+     "panelClasses: this curtain wall has no panel class 3; its panel classes are "
+     "1 (Glass), 2 (Spandrel)"),
+    ({"panelClasses": [{"className": "Glazing", "thickness": 0.03}]},
+     "panelClasses: no panel class named 'Glazing'; its panel classes are "
+     "1 (Glass), 2 (Spandrel)"),
+    ({"frameClasses": [{"className": "Mullion 80", "frameContour": {"a1": 0.04}}]},
+     "frameClasses: no frame class named 'Mullion 80'; its frame classes are "
+     "4 (Mullion 60), 5 (Transom 50)"),
+    ({"frameClasses": [{"classIndex": 4, "className": "Transom 50",
+                        "frameContour": {"a1": 0.04}}]},
+     "frameClasses: classIndex 4 is 'Mullion 60', not 'Transom 50'"),
+    ({"frameClasses": [{"frameContour": {"a1": 0.04}}]},
+     "frameClasses: each item picks its frame class by classIndex or className"),
+    ({"frameClasses": [{"classIndex": 5}]},
+     "frameClasses: frame class 5 (Transom 50) is given without a field to change"),
+    ({"panelClasses": [{"classIndex": 1, "thickness": 0.03},
+                       {"className": "Glass", "outerSurfaceId": "Paint - White"}]},
+     "panelClasses: panel class 1 (Glass) is given twice"),
+    ({"panelClasses": []}, "panelClasses lists no class to change"),
+])
+def test_a_class_the_curtain_wall_does_not_have_is_refused(fields, reason):
+    out = _dry(ModifyProject(version="2.2.0"), _classes(**fields))
+    assert _reason(out, "CW-1") == reason
+
+
+def test_a_curtain_wall_without_custom_frame_classes_says_so():
+    project = ModifyProject(version="2.2.0")
+    project.elements["CW-1"]["details"]["frameClasses"] = []
+    out = _dry(project, _classes(frameClasses=[{"classIndex": 4, "frameContour": {"a1": 0.04}}]))
+    assert _reason(out, "CW-1") == (
+        "frameClasses: this curtain wall has no frame class 4; it has no custom frame classes")
+
+
+def test_classes_archicad_did_not_return_cannot_be_picked():
+    project = ModifyProject(version="2.2.0")
+    del project.elements["CW-1"]["details"]["panelClasses"]
+    out = _dry(project, _classes(panelClasses=[{"classIndex": 1, "thickness": 0.03}]))
+    assert _reason(out, "CW-1") == (
+        "panelClasses: GetDetailsOfElements does not list this curtain wall's panel classes "
+        "(Archicad could not return them), so none can be picked")
+
+
+@pytest.mark.parametrize("fields, words", [
+    ({"frameClasses": [{"classIndex": 3, "frameContour": {"a1": 0.04}}]},
+     ("'frameClasses.0.classIndex'", "minimum of 4")),
+    ({"frameClasses": [{"classIndex": 4, "frameContour": {"a1": -0.01}}]},
+     ("'frameClasses.0.frameContour.a1'",)),
+    ({"frameClasses": [{"classIndex": 4, "frameContour": {"width": 0.06}}]},
+     ("'frameClasses.0.frameContour'", "width")),
+    ({"panelClasses": [{"classIndex": 1, "thickness": 0}]},
+     ("'panelClasses.0.thickness'",)),
+    ({"panelClasses": [{"classIndex": 1, "buildingMaterialId": "Concrete"}]},
+     ("'panelClasses.0'", "buildingMaterialId")),
+    ({"panelClasses": {"classIndex": 1, "thickness": 0.03}}, ("'panelClasses'", "array")),
+])
+def test_class_items_are_checked_against_the_schema(fields, words):
+    reason = _reason(_dry(ModifyProject(version="2.2.0"), _classes(**fields)), "CW-1")
+    assert reason.startswith("ModifyCurtainWallClasses refuses ")
+    for word in words:
+        assert word in reason, reason
+
+
+def test_a_surface_name_that_does_not_exist_is_refused():
+    out = _dry(ModifyProject(version="2.2.0"),
+               _classes(panelClasses=[{"classIndex": 1, "outerSurfaceId": "Nope"}]))
+    assert "no Surface named 'Nope'" in _reason(out, "CW-1")
+
+
+@pytest.mark.parametrize("field", ["thickness", "height", "frames"])
+def test_a_curtain_walls_other_fields_are_refused(field):
+    out = _dry(ModifyProject(version="2.2.0"), _classes(**{field: 1}))
+    assert _reason(out, "CW-1") == (
+        f"{field}: modify_elements changes a curtain wall's frameClasses and panelClasses "
+        "only; send its other settings with execute_write_api_command (ModifyCurtainWalls)")
+
+
+def test_a_curtain_wall_takes_the_common_fields_beside_its_classes():
+    out = _dry(ModifyProject(version="2.2.0"), _classes(
+        layer="Finish - Floor", panelClasses=[{"classIndex": 2, "thickness": 0.06}]))
+    assert set(_planned(out, "CW-1")["changes"]) == {"layer", "panelClasses"}
+
+
+def test_curtain_wall_classes_need_tapir_2_2_0():
+    change = _classes(panelClasses=[{"classIndex": 1, "thickness": 0.03}])
+    old = _dry(ModifyProject(version="2.1.0"), change)
+    assert _reason(old, "CW-1") == (
+        "panelClasses: ModifyCurtainWallClasses arrived in Tapir 2.2.0, and this Archicad "
+        "has 2.1.0; install_tapir updates it")
+    unregistered = ModifyProject(version="2.2.0")
+    unregistered.missing_commands = {"ModifyCurtainWallClasses"}
+    reason = _reason(_dry(unregistered, change), "CW-1")
+    assert "has no ModifyCurtainWallClasses" in reason and "install_tapir updates it" in reason
 
 
 # Pictures: PICTURE-1 and PICTURE-2, 1 x 1 m on layer 48. ModifyPictures replaces a

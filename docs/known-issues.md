@@ -53,8 +53,11 @@ Consequences:
   *all* elements and the model exceeds the ceiling. Scope the rule, or raise the
   env var.
 - **`find_elements`** has to read values to evaluate a property comparison,
-  because nothing in the official API or Tapir filters by property server-side
-  (probed across all 311 commands on 03.09.2026, AC 29/5101, Tapir 1.5.9). It
+  because no command could filter by property server-side when it was built
+  (probed across all 311 commands on 03.09.2026, AC 29/5101, Tapir 1.5.9). Tapir's
+  `GetElementsByCriteria` (2.0.0) does now, but without the operators and
+  classification tests `find_elements` has, and it reads the values inside Archicad
+  too; see [Finding elements](query.md). It
   narrows by element type server-side, drops elements on story and
   classification before any property read, and pre-checks user-defined
   properties against their classification availability so a pair the
@@ -802,6 +805,60 @@ Not run: a column or wall into another database, `coordinate3D` witness points,
 `ModifyCurtainWallClasses`, the other commands that now report an error where Archicad ignores a
 change, Archicad 30.
 
+## Tapir 2.2.0 in the tools: the live check of 07.12.2026
+
+Five tools use Tapir 2.2.0's new commands where the command is registered, and keep their
+old path where it is not: `get_model_summary` (`GetModelSummary`), the `unique-value` and
+`value-pattern` rules (`GetPropertyValueSummary`), `find_elements` on the Element ID and
+layer (`GetElementTable`), `modify_elements` on a curtain wall's classes
+(`ModifyCurtainWallClasses`) and `modify_elements(one_undo_step=true)` (`ExecuteCommands`).
+
+Live check, 07.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir
+2.2.0). While it ran, the model also held three hotlinks with about 78,000 texts, hatches,
+polylines and arcs on SI Site Context layers beside its own wall and window, placed and
+later removed by other work; the check did not touch them. Everything made for the check
+was deleted (after the main steps all 78,579 elements present at the start were there),
+and the model was not saved.
+
+- **`get_model_summary`:** 78,583 elements on both paths. Tapir answered in 0.76 s, the
+  element-by-element count took 8.03 s, and with `include_layer_story` the old path is
+  refused at the property read ceiling where Tapir gives layers, stories and renovation
+  status. A beam's `BeamSegment` came under `parts`, a zone's stamp under `owned_parts`.
+- **Curtain wall classes:** on a new curtain wall (frame classes 4 Mullion Frame and 5
+  Transom Frame, panel classes 1 Main Panel and 2 Distinct Panel) the dry run showed the
+  current and new values per class, and the commit changed frame class 4's `a1` and `a2`
+  from 0.04 to 0.045 and panel class 1's thickness from 0.02 to 0.03, read back. A
+  `height`, and panel class 99, were refused with the classes the wall has. A panel class
+  surface (`outerSurfaceId` "Glass - Clear Fast", given by name) was accepted by Archicad
+  and not applied, with `usePanelTypesAttributes` on; Tapir answered failure and the tool
+  listed it under `failed`. Archicad's own Transom Frame reads `b1` -0.01, which the schema
+  (minimum 0) would refuse if sent back.
+- **`unique-value` and `value-pattern`:** on four walls with the IDs `DUP-1`, `DUP-1`,
+  `dup-1` and `bad id`, the summary and the element-by-element read failed the same
+  elements (the two `DUP-1`; `SPTEST`, `dup-1`, `bad id` against `[A-Z]+-\d+`), in 2.1 s
+  against 8.5 s. The summary keeps `DUP-1` and `dup-1` apart. A rule over the whole model
+  (78,692 elements then) is refused at the ceiling, as before. Archicad keeps spaces in
+  an Element ID, and the summary neither trims them nor merges `T-1 ` with `T-1`: on
+  `T-1 `, `T-1` and ` T-2` both paths failed the same two against `\S(.*\S)?`. Neither
+  rule is among the bundled defaults: where the summary cannot answer, they read the
+  property across every element of their type, which the default audit never did.
+- **`find_elements`:** `GetElementTable`'s Element ID and layer strings equal the
+  official read on all 8 elements compared, and three queries (Element ID equal, layer
+  starts with, Element ID has no value) found the same elements with and without the
+  table, with `table_reads` instead of `property_reads`. What the table leaves of two
+  property reads stays two reads, so a query the ceiling allowed before is not refused
+  now. The repo's two live tests for it
+  skip on this model: its most numerous type (32,702 polylines) is past their canary limit.
+- **One undo step:** an Element ID change and a height change went as one `ExecuteCommands`
+  (`SetDetailsOfElements`, `ModifyWalls`) and both landed. A call whose second wall was
+  refused (`polygonOutline` on a straight wall) rolled back the first wall's Element ID
+  and height too; the read-back showed nothing changed and the result said so
+  (`rolled_back`, `failed`, `not_changed`). A call with a beam was refused with nothing
+  sent.
+
+Not run: the undo step's name in Archicad's Edit menu, a summary or table over more than
+the ceiling, a curtain wall class change with pending panel changes in one call, Archicad 30.
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping
@@ -921,7 +978,10 @@ the item schema (`items=[]`) and warns where it can check them.
   switched on, every stamp was there.
 - **Counts.** Tapir's GetAllElements lists a stair's own GDL parts (its grid,
   break marks, ...), which the official API types Object; `get_model_summary`
-  counts them apart as `owned_parts`.
+  counts them apart as `owned_parts`. From Tapir 1.7.3 `GetAllElements` leaves such
+  parts out (#1471), so the element-by-element count no longer sees them; on Tapir 2.2.0
+  `owned_parts` comes from `GetModelSummary` with `IncludeSubElemObjects` (live
+  07.12.2026: a zone's stamp).
 
 ## `publish` is unvalidated
 

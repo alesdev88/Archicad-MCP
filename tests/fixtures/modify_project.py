@@ -14,6 +14,7 @@ import copy
 from multiconn_archicad.errors import TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection
+from archicad_mcp.gateway.registry import build_registry
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
 from tests.fixtures.modify_elements import all_details, layers_answer, load
@@ -35,6 +36,7 @@ LIST_KEYS = {
     "ModifyAngleDimensions": "angleDimensionsWithDetails",
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
     "ModifyCurtainWallPanels": "panelsWithDetails",
+    "ModifyCurtainWallClasses": "curtainWallsWithClasses",
 }
 # The key an item names its element by, where it is not elementId.
 ID_KEYS = {"ModifyCurtainWallPanels": "panelId"}
@@ -72,6 +74,9 @@ class ModifyProject:
         # error it answers each element with when set.
         self.parameter_writes: list[dict] = []
         self.parameter_error: dict | None = None
+        # ModifyCurtainWallClasses: (GUID, list, classIndex) of the classes whose change
+        # Archicad answers success for and does not keep.
+        self.unkept_classes: set[tuple[str, str, int]] = set()
         # Elements FilterElements IsEditable passes but the details read does not
         # find: floor-plan labels seen from a Layout (28.09.2026). Seen from the
         # floor plan, layout Drawings and section-only Objects are found by the
@@ -92,7 +97,8 @@ class ModifyProject:
                 {"index": 1, "name": "Generic", "guid": "A8836EE9-5C72-492B-A7F6-30EFED26B3EE"},
                 {"index": 5, "name": "Slab 250", "guid": "C0000000-0000-0000-0000-000000000250"}],
             "Surface": [
-                {"index": 7, "name": "Paint - White", "guid": "5A000000-0000-0000-0000-000000000007"}],
+                {"index": 7, "name": "Paint - White", "guid": "5A000000-0000-0000-0000-000000000007"},
+                {"index": 12, "name": "Glass - Blue", "guid": "5A000000-0000-0000-0000-000000000012"}],
             "Line": [
                 {"index": 1, "name": "Solid Line", "guid": "28A7C677-9234-418F-9E4D-D10C22581DF6"},
                 {"index": 4, "name": "Dashed", "guid": "11111111-0000-0000-0000-000000000004"}],
@@ -364,6 +370,34 @@ class ModifyProject:
         self._raise_if("ModifyPictures", after=True)
         return {"elements": out}
 
+    def modify_classes(self, p):
+        """ModifyCurtainWallClasses as its definition describes it (Tapir 2.2.0): each item
+        picks a class of the curtain wall by classIndex or className, and only the given
+        fields change (a frameContour key by key)."""
+        self._raise_if("ModifyCurtainWallClasses")
+        results = []
+        for item in p["curtainWallsWithClasses"]:
+            guid = item["elementId"]["guid"]
+            if ("ModifyCurtainWallClasses", guid) in self.fail:
+                results.append({"success": False,
+                                "error": self.fail[("ModifyCurtainWallClasses", guid)]})
+                continue
+            details = self.elements[guid]["details"]
+            for name in ("frameClasses", "panelClasses"):
+                for change in item.get(name, []):
+                    [kept] = [c for c in details[name]
+                              if c["classIndex"] == change.get("classIndex", c["classIndex"])
+                              and c["className"] == change.get("className", c["className"])]
+                    if (guid, name, kept["classIndex"]) in self.unkept_classes:
+                        continue
+                    for key, value in change.items():
+                        if key == "frameContour":
+                            kept[key].update(value)
+                        elif key not in ("classIndex", "className"):
+                            kept[key] = copy.deepcopy(value)
+            results.append({"success": True})
+        return {"executionResults": results}
+
     def move(self, p):
         self._raise_if("MoveElements")
         results = []
@@ -396,13 +430,49 @@ class ModifyProject:
                                          for _ in entries]}
         return {"executionResults": [{"success": True} for _ in entries]}
 
+    def execute_commands(self, p):
+        """ExecuteCommands as Tapir 2.2.0 answers it (live 07.12.2026, MCP-Test): the
+        commands run in order, as one undo step, through the handlers they reach on their
+        own (not recorded as calls of their own). The first that fails (an execution result
+        with success false, or an `elements` item with an error) stops the batch, Archicad
+        rolls back everything the batch did, and the answers up to and including the
+        failing one come back with `failure`. A command the schema's enum does not list is
+        refused before anything runs, with rolledBack false."""
+        self._raise_if("ExecuteCommands")
+        schema = build_registry()["ExecuteCommands"].input_schema
+        runnable = schema["properties"]["commands"]["items"]["properties"]["command"]["enum"]
+        for index, item in enumerate(p["commands"]):
+            if item["command"] not in runnable:
+                return {"success": False, "results": [], "rolledBack": False, "failure": {
+                    "commandIndex": index, "command": item["command"],
+                    "message": f"'{item['command']}' cannot run in a batch"}}
+        before = copy.deepcopy(self.elements), self.suspend
+        results = []
+        for index, item in enumerate(p["commands"]):
+            command = item["command"]
+            answer = self.core.tapir_responses[command](item.get("parameters"))
+            results.append({"command": command, "response": answer})
+            errors = [r.get("error") or {} for r in answer.get("executionResults", [])
+                      if not r.get("success")]
+            errors += [e["error"] for e in answer.get("elements", []) if "error" in e]
+            if errors:
+                self.elements, self.suspend = before
+                return {"success": False, "results": results, "rolledBack": True, "failure": {
+                    "commandIndex": index, "command": command,
+                    "message": f"'{command}' failed ({errors[0].get('message')}), so Archicad "
+                               "rolled back everything the batch did."}}
+        self._raise_if("ExecuteCommands", after=True)
+        return {"success": True, "results": results}
+
     def _write_handlers(self) -> dict:
         handlers = {"SetDetailsOfElements": self.set_details, "MoveElements": self.move,
                     "SetSuspendGroupsMode": self.set_suspend,
-                    "SetGDLParametersOfElements": self.set_parameters}
+                    "SetGDLParametersOfElements": self.set_parameters,
+                    "ExecuteCommands": self.execute_commands}
         for command, list_key in LIST_KEYS.items():
             handlers[command] = self.modify(command, list_key)
         handlers["ModifyPictures"] = self.modify_pictures
+        handlers["ModifyCurtainWallClasses"] = self.modify_classes
         return handlers
 
 

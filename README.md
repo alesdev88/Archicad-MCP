@@ -93,7 +93,9 @@ Rules are YAML files in a folder you point the server at (the extension's
   severity: error
 ```
 
-Eight rule types are built in, and custom checks go in Python beside the YAML. Keep
+Ten rule types are built in, among them duplicate values (`unique-value`, such as
+repeated Element IDs) and naming schemes (`value-pattern`), and custom checks go in
+Python beside the YAML. Keep
 real office standards outside this repository. See [Writing rules](docs/rules.md).
 
 ## Docs
