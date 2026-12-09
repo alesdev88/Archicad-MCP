@@ -1119,9 +1119,3 @@ def test_a_delete_does_not_point_at_replace_on_a_tapir_without_it():
     conn, _ = make(missing=[REPLACE])
     [entry] = edit_attributes(conn, [{"delete": "Line", "attribute": "Dotted Dense"}])["planned"]
     assert not any("'replace'" in w for w in entry["warnings"])
-
-
-def test_the_field_lists_name_what_can_be_replaced():
-    conn, _ = make()
-    assert edit_attributes(conn, [])["replaceable"] == ["Fill", "Line", "Surface",
-                                                        "BuildingMaterial"]

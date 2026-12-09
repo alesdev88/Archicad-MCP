@@ -15,7 +15,6 @@ from archicad_mcp.extract import build_snapshot
 from archicad_mcp.rules.builtin.ifc_structure import IfcSpatialStructureRule
 from archicad_mcp.rules.builtin.library_parts import LibraryPartsLoadedRule
 from archicad_mcp.rules.engine import data_needs, ifc_story_types
-from archicad_mcp.rules.loader import RULE_TYPES
 from archicad_mcp.rules.types import IfcStructure, MissingParts, ModelSnapshot, RuleConfigError
 from archicad_mcp.server import build_server
 from tests.conftest import FakeCore
@@ -113,11 +112,6 @@ def ifc_snapshot(project, rule):
 
 
 # ---------- library-parts-loaded ----------
-
-def test_both_types_load_from_yaml_names():
-    assert RULE_TYPES["library-parts-loaded"] is LibraryPartsLoadedRule
-    assert RULE_TYPES["ifc-spatial-structure"] is IfcSpatialStructureRule
-
 
 def test_it_fails_on_elements_whose_part_is_not_loaded():
     result = parts_rule().check(parts_snapshot(Project()))

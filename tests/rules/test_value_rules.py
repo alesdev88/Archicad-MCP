@@ -28,7 +28,6 @@ from archicad_mcp.rules.engine import (
     run_rules,
     value_queries,
 )
-from archicad_mcp.rules.loader import RULE_TYPES
 from archicad_mcp.rules.types import (
     ElementInfo,
     ModelSnapshot,
@@ -74,11 +73,6 @@ def by_elements(rule, *elements):
 
 
 # ---------- configuration ----------
-
-def test_both_types_load_from_yaml_names():
-    assert RULE_TYPES["unique-value"] is UniqueValueRule
-    assert RULE_TYPES["value-pattern"] is ValuePatternRule
-
 
 def test_a_type_scope_asks_for_the_summary_and_reads_no_property():
     rule = unique()

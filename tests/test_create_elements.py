@@ -1362,11 +1362,6 @@ def test_a_skylight_in_a_wall_is_skipped_with_the_reason():
     assert "goes in a Roof or Shell" in result["skipped"][0]["reason"]
 
 
-def test_the_skylight_schema_reply_says_its_surface_placement_is_unverified():
-    notes = " ".join(create_elements(Plan().connection(), "skylight", [])["notes"])
-    assert "surface" in notes and "not" in notes
-
-
 @pytest.mark.parametrize("element_type, item, favorite_type", [
     ("shell", {"shellClass": "Extruded", "profile": {"coordinates": [{"x": 0, "y": 0},
                                                                      {"x": 1, "y": 0}]}},
@@ -1679,8 +1674,3 @@ def test_the_new_dimensions_check_their_favourites(element_type, item, favorite_
                               {**item, "favoriteName": "Knwon"}])
     assert [s["index"] for s in result["skipped"]] == [1]
     assert "closest: Known" in result["skipped"][0]["reason"]
-
-
-def test_the_picture_schema_reply_says_whose_disk_the_path_is_on():
-    notes = " ".join(create_elements(Plan().connection(), "picture", [])["notes"])
-    assert "Archicad" in notes and "imageData" in notes

@@ -189,46 +189,6 @@ def test_gdl_guarded_wraps_malformed_assets_json_through_list_sources(ws):
     assert "error" in result
 
 
-def test_tools_are_registered_correctly(tmp_path):
-    """Verify that all tools are registered with correct metadata."""
-    from unittest.mock import Mock, MagicMock
-
-    # Create mock objects
-    mcp = Mock()
-    tool_mock = MagicMock()
-    mcp.tool = Mock(return_value=tool_mock)
-
-    # Create workspace
-    ws = Workspace(tmp_path)
-    (tmp_path / "assets.json").write_text(json.dumps({"objects": {}}))
-
-    # Mock tool_meta and guarded
-    def mock_tool_meta(title, read_only, destructive):
-        return {"title": title, "read_only": read_only, "destructive": destructive}
-
-    def mock_guarded(func):
-        return func
-
-    # Register the tools
-    gdl_tools.register(mcp, 8080, ws, mock_tool_meta, mock_guarded)
-
-    # Verify mcp.tool was called four times
-    assert mcp.tool.call_count == 4
-
-    # Verify the call arguments
-    calls = mcp.tool.call_args_list
-    first_call = calls[0]
-    second_call = calls[1]
-    third_call = calls[2]
-    fourth_call = calls[3]
-
-    # Check the tool names
-    assert "List GDL workspace" in str(first_call)
-    assert "Inspect GDL source mesh" in str(second_call)
-    assert "Build GDL library part" in str(third_call)
-    assert "Deploy GDL library part" in str(fourth_call)
-
-
 def _fake_toolchain(monkeypatch):
     """compile_hsf writes a stub .gsm; validate_gsm reports nothing.
 

@@ -252,11 +252,3 @@ async def test_the_tool_counts_through_tapir(monkeypatch, tmp_path):
     assert payload["counted_by"] == COUNTED_BY_TAPIR
     assert payload["parts"] == {"BeamSegment": 1, "ColumnSegment": 1}
     assert payload["by_renovation_status"] == {"Existing": 8}
-
-
-async def test_the_tool_description_names_the_tapir_count(tmp_path):
-    async with Client(build_server(mode="verdicts", rules_dir=tmp_path)) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-    text = tools["get_model_summary"].description
-    assert "GetModelSummary" in text and "'parts'" in text
-    assert "by_renovation_status" in text

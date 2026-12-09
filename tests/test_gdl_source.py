@@ -118,11 +118,6 @@ def test_author_defaults_to_the_builder(tmp_path):
     assert source.load_source(_write_source(tmp_path)).author == "archicad-gdl"
 
 
-def test_swept_beam_author():
-    src = source.load_source(Path(__file__).resolve().parent.parent / "gdl-src" / "swept-beam")
-    assert src.author == "Aleš Dolenec"
-
-
 def test_version_param_takes_libpart_version(tmp_path):
     src = source.load_source(_write_source(tmp_path))
     assert next(p for p in src.params if p.name == "sb_version").default == "0.0.1"

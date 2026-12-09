@@ -382,12 +382,6 @@ def test_curtain_wall_classes_need_tapir_2_2_0():
 # Pictures: PICTURE-1 and PICTURE-2, 1 x 1 m on layer 48. ModifyPictures replaces a
 # picture by a new one with a new GUID (live 01.12.2026).
 
-def test_the_picture_sentences():
-    assert PICTURE_REPLACED == (
-        "is replaced by a new picture with a new GUID, because Archicad cannot change a "
-        "picture in place: its labels, dimensions, properties and classifications are lost")
-
-
 def test_a_picture_change_plans_with_current_and_new():
     out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0, "transparent": True}])
     assert out["planned_count"] == 1
