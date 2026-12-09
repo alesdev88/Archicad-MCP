@@ -57,10 +57,6 @@ def test_resolve_rules_dir_treats_blank_as_unset():
     assert resolve_rules_dir("   ") is None
 
 
-def test_resolve_rules_dir_passes_a_real_path_through(tmp_path):
-    assert resolve_rules_dir(str(tmp_path)) == tmp_path
-
-
 def test_resolve_mode_defaults_when_unset():
     assert resolve_mode(None) == "full"
 

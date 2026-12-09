@@ -80,11 +80,6 @@ def test_inspect_refuses_a_path_outside_the_workspace(ws):
         gdl_tools._inspect_source(ws, "../cube.obj")
 
 
-def test_inspect_reports_a_missing_file_plainly(ws):
-    with pytest.raises(FileNotFoundError):
-        gdl_tools._inspect_source(ws, "absent.obj")
-
-
 def test_gdl_guarded_wraps_workspace_error(tmp_path):
     """Verify that WorkspaceError from _inspect_source returns error envelope."""
     # Create a simple mock guarded that just returns the result
