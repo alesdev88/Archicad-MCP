@@ -24,8 +24,9 @@ Archicad's JSON API and the
 
 **Claude Desktop:** download the bundle for your platform from the
 [latest release](https://github.com/alesdev88/Archicad-MCP/releases/latest) and
-drag it into **Settings > Extensions**. It carries its own Python, so there is
-nothing else to install.
+double-click it, or open **Settings > Desktop app**, choose **Manage** next to
+Extensions and drag it in (older versions: **Settings > Extensions**). It
+carries its own Python, so there is nothing else to install.
 
 | Platform | File |
 |---|---|
@@ -42,13 +43,20 @@ uv tool install archicad-mcp-server
 claude mcp add archicad -- archicad-mcp --mode full
 ```
 
+**ChatGPT desktop app and Codex** (the Codex app is now part of the ChatGPT
+desktop app; needs uv): run `uv tool install archicad-mcp-server`, then in the
+app open **Settings > Plugins > MCP servers > Add server**, choose **STDIO**,
+and give the full path to `archicad-mcp` with the arguments `--mode` and
+`full`. The Codex CLI writes the same entry with `codex mcp add`. Details:
+[ChatGPT desktop app and Codex](docs/install.md#chatgpt-desktop-app-and-codex).
+
 **Tapir:** most tools need the Tapir add-on in Archicad. Ask the client to
 **install Tapir**, or run `archicad-mcp install-tapir`. It puts the pinned Tapir
 2.2.0 into Archicad's Add-Ons folder, checked by sha256, and never replaces an
 existing one unless told to. Restart Archicad afterwards.
 
-Intel Macs, a hand-written Claude Desktop config, ChatGPT, Codex and all the
-settings: [Install](docs/install.md).
+Intel Macs, a hand-written Claude Desktop config, ChatGPT on the web and all
+the settings: [Install](docs/install.md).
 
 ## Check it works
 
