@@ -74,9 +74,9 @@ class SchemeSpec:
 def _duplicate_captions(columns: list[ColumnSpec]) -> list[str]:
     """Captions repeated more than once in columns, in first-seen order.
 
-    Captions are the only key add_column/rename_column (columns.py) use to
+    Captions are the only key add_column (columns.py) uses to
     address a column, so a spec listing the same caption twice would
-    eventually hit their DuplicateColumnCaption guard, a confusing exception
+    eventually hit its DuplicateColumnCaption guard, a confusing exception
     pointing at the column layer instead of at the spec that actually caused
     it. Both callers below check this up front and refuse before that guard
     is ever reachable.

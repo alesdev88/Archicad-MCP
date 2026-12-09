@@ -22,8 +22,6 @@ from archicad_mcp.rules.types import (
     ValueQuery,
 )
 
-TYPE_NAME = "value-pattern"
-
 
 @dataclass(frozen=True)
 class ValuePatternRule:

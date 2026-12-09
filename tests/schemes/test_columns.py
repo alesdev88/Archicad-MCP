@@ -9,7 +9,6 @@ from archicad_mcp.schemes.columns import (
     move_column,
     relink,
     remove_column,
-    rename_column,
     retarget_column,
 )
 from archicad_mcp.schemes.model import (
@@ -183,13 +182,6 @@ def test_move_column():
     assert_chain_is_intact(scheme)
 
 
-def test_rename_column():
-    scheme = load()
-    rename_column(scheme, "Quantity", "Count")
-    assert [c.caption for c in scheme.columns] == ["Door ID", "Count", "Fire Resistance"]
-    assert reparse(scheme).columns[1].caption == "Count"
-
-
 def test_retarget_column():
     scheme = load()
     retarget_column(scheme, "Fire Resistance",
@@ -277,15 +269,6 @@ def test_add_column_refuses_duplicate_caption():
     with pytest.raises(DuplicateColumnCaption):
         add_column(scheme, "Door ID", Binding(kind=KIND_BUILTIN))
     # The refusal must not leave a half-added column behind.
-    assert [c.caption for c in scheme.columns] == ["Door ID", "Quantity", "Fire Resistance"]
-
-
-def test_rename_column_refuses_existing_caption():
-    """Same hazard as test_add_column_refuses_duplicate_caption, reached via
-    rename_column instead of add_column."""
-    scheme = load()
-    with pytest.raises(DuplicateColumnCaption):
-        rename_column(scheme, "Quantity", "Door ID")
     assert [c.caption for c in scheme.columns] == ["Door ID", "Quantity", "Fire Resistance"]
 
 

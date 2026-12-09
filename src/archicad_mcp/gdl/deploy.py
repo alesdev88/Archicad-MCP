@@ -20,14 +20,14 @@ from archicad_mcp.gdl.toolchain import ToolchainError
 
 
 def embed_gsm(conn: ArchicadConnection, gsm_path: str | Path,
-              output_name: str | None = None, replace: bool = False) -> dict:
+              replace: bool = False) -> dict:
     """`replace` deletes an embedded file of that name first, and instances already placed
     follow the new build (see docs/gdl-pipeline.md); otherwise Tapir refuses the name."""
     gsm_path = Path(gsm_path)
     params: dict = {
         "files": [{
             "inputPath": str(gsm_path.resolve()),
-            "outputPath": output_name or gsm_path.name,
+            "outputPath": gsm_path.name,
             "type": "Object",
         }]
     }
@@ -93,11 +93,11 @@ def check_script(conn: ArchicadConnection, library_part_name: str) -> dict | Non
 
 
 def place_object(conn: ArchicadConnection, library_part_name: str,
-                 x: float = 0.0, y: float = 0.0, z: float = 0.0) -> str:
+                 x: float = 0.0, y: float = 0.0) -> str:
     result = conn.tapir("CreateObjects", {
         "objectsData": [{
             "libraryPartName": library_part_name,
-            "coordinates": {"x": x, "y": y, "z": z},
+            "coordinates": {"x": x, "y": y, "z": 0.0},
         }]
     })
     return result["elements"][0]["elementId"]["guid"]

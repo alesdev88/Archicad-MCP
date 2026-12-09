@@ -369,7 +369,6 @@ def build_hsf(mesh: Mesh, cfg: ObjectConfig, name: str, hsf_dir: str | Path,
                 texture_files.append(dst)
 
     main_guid = cfg.resolve_guid(name)
-    pict_xml = ""
     (hsf_dir / "libpartdata.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
 <LibpartData Owner="0" Signature="1196644685" Version="46">
 \t<Identification>
@@ -383,7 +382,7 @@ def build_hsf(mesh: Mesh, cfg: ObjectConfig, name: str, hsf_dir: str | Path,
 \t<Ancestry SectVersion="1" SectionFlags="0" SubIdent="0"/>
 \t<ParamSection SectVersion="27" SectionFlags="0" SubIdent="0"/>{vl_section}
 \t<Script_2D SectVersion="20" SectionFlags="0" SubIdent="0"/>
-\t<Script_3D SectVersion="20" SectionFlags="0" SubIdent="0"/>{pict_xml}
+\t<Script_3D SectVersion="20" SectionFlags="0" SubIdent="0"/>
 </LibpartData>
 """, encoding="utf-8")
 
