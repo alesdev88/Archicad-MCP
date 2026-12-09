@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from archicad_mcp.rules.builtin.base import AppliesTo, checked_result, common_fields, split_unread
 from archicad_mcp.rules.types import LAYER_KEY, ModelSnapshot, RuleConfigError, RuleResult, Severity
 
-TYPE_NAME = "layer-compliance"
-
 
 @dataclass(frozen=True)
 class LayerComplianceRule:

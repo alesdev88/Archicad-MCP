@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from archicad_mcp.rules.builtin.base import common_fields, is_missing
 from archicad_mcp.rules.types import ModelSnapshot, RuleResult, Severity
 
-TYPE_NAME = "zone-number-required"
-
 
 @dataclass(frozen=True)
 class ZoneNumberRequiredRule:

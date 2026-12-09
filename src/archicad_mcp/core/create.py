@@ -23,6 +23,7 @@ from archicad_mcp.core.editability import active_window, refusals
 from archicad_mcp.core.part_placement import write_leaf_state
 from archicad_mcp.core.part_records import PartRecords
 from archicad_mcp.core.favorites_commit import ELEMENT_ID
+from archicad_mcp.core.modify_fields import ELEMENT_ID_TAPIR
 from archicad_mcp.extract import (
     PropertyFetchTooWideError,
     _fetch_types,
@@ -775,7 +776,6 @@ def _shared_id_warnings(conn: ArchicadConnection, name: str,
 
 # The Create* commands whose items take the Element ID as `id` from Tapir 1.7.3
 # (#906, CreateElementsCommandBase); doors, windows, openings, roofs and morphs do not.
-ELEMENT_ID_TAPIR = (1, 7, 3)
 ELEMENT_ID_COMMANDS = frozenset({
     "CreateArcs", "CreateBeams", "CreateCircles", "CreateColumns", "CreateCurtainWalls",
     "CreateHatches", "CreateHotspots", "CreateLabels", "CreateLamps", "CreateLevelDimensions",

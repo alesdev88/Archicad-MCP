@@ -51,6 +51,25 @@ ANCESTRY_GUIDS = [
 ]
 
 
+PARAMLIST_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
+<ParamSection>
+\t<ParamSectHeader>
+\t\t<AutoHotspots>false</AutoHotspots>
+\t\t<StatBits>
+\t\t\t<STBit_UIDefault/>
+\t\t</StatBits>
+\t\t<WDLeftFrame>0</WDLeftFrame>
+\t\t<WDRightFrame>0</WDRightFrame>
+\t\t<WDTopFrame>0</WDTopFrame>
+\t\t<WDBotFrame>0</WDBotFrame>
+\t\t<LayFlags>65535</LayFlags>
+\t\t<WDMirrorThickness>0</WDMirrorThickness>
+\t\t<WDWallInset>0</WDWallInset>
+\t</ParamSectHeader>
+\t<Parameters SectVersion="27" SectionFlags="0" SubIdent="0">
+"""
+
+
 def _fmt(v: float) -> str:
     return f"{v:.{COORD_DECIMALS}f}"
 
@@ -369,7 +388,6 @@ def build_hsf(mesh: Mesh, cfg: ObjectConfig, name: str, hsf_dir: str | Path,
                 texture_files.append(dst)
 
     main_guid = cfg.resolve_guid(name)
-    pict_xml = ""
     (hsf_dir / "libpartdata.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
 <LibpartData Owner="0" Signature="1196644685" Version="46">
 \t<Identification>
@@ -383,7 +401,7 @@ def build_hsf(mesh: Mesh, cfg: ObjectConfig, name: str, hsf_dir: str | Path,
 \t<Ancestry SectVersion="1" SectionFlags="0" SubIdent="0"/>
 \t<ParamSection SectVersion="27" SectionFlags="0" SubIdent="0"/>{vl_section}
 \t<Script_2D SectVersion="20" SectionFlags="0" SubIdent="0"/>
-\t<Script_3D SectVersion="20" SectionFlags="0" SubIdent="0"/>{pict_xml}
+\t<Script_3D SectVersion="20" SectionFlags="0" SubIdent="0"/>
 </LibpartData>
 """, encoding="utf-8")
 
@@ -438,23 +456,7 @@ def build_hsf(mesh: Mesh, cfg: ObjectConfig, name: str, hsf_dir: str | Path,
 \t\t\t</Flags>
 \t\t\t<Value>0</Value>
 \t\t</Material>""")
-    (hsf_dir / "paramlist.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
-<ParamSection>
-\t<ParamSectHeader>
-\t\t<AutoHotspots>false</AutoHotspots>
-\t\t<StatBits>
-\t\t\t<STBit_UIDefault/>
-\t\t</StatBits>
-\t\t<WDLeftFrame>0</WDLeftFrame>
-\t\t<WDRightFrame>0</WDRightFrame>
-\t\t<WDTopFrame>0</WDTopFrame>
-\t\t<WDBotFrame>0</WDBotFrame>
-\t\t<LayFlags>65535</LayFlags>
-\t\t<WDMirrorThickness>0</WDMirrorThickness>
-\t\t<WDWallInset>0</WDWallInset>
-\t</ParamSectHeader>
-\t<Parameters SectVersion="27" SectionFlags="0" SubIdent="0">
-\t\t<Length Name="A">
+    (hsf_dir / "paramlist.xml").write_text(PARAMLIST_HEAD + f"""\t\t<Length Name="A">
 \t\t\t<Description><![CDATA["Width"]]></Description>
 \t\t\t<Value>{_fmt(a0)}</Value>
 \t\t</Length>

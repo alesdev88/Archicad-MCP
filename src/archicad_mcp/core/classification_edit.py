@@ -27,7 +27,7 @@ _ITEM_FIELDS = {"code": "id", "name": "name", "description": "description"}
 
 def _plan_system(change: dict, index: ClassificationIndex) -> PlannedEdit:
     ref = str(change["system"])
-    system = index.systems.get(ref) or index.system_of_guid(ref)
+    system = index.systems.get(ref) or index.by_guid.get(ref)
     if system is None and ref in index.ambiguous:
         return PlannedEdit(ref, {}, errors=[
             f"'{ref}' names {len(index.ambiguous[ref])} systems "

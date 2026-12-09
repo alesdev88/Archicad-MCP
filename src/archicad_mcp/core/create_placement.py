@@ -20,6 +20,7 @@ import jsonschema
 from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp.connection import ArchicadConnection
+from archicad_mcp.core.element_values import _is_number
 from archicad_mcp.core.part_placement import (
     combo_flags,
     hinge_and_swing,
@@ -397,10 +398,6 @@ def _wall_guid(item: dict) -> str | None:
     owner = item.get("ownerWallId")
     guid = owner.get("guid") if isinstance(owner, dict) else None
     return guid if isinstance(guid, str) else None
-
-
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _is_point(value: object) -> bool:

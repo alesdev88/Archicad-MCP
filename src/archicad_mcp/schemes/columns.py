@@ -190,16 +190,6 @@ def move_column(scheme: Scheme, caption: str, to_index: int) -> None:
     relink(scheme)
 
 
-def rename_column(scheme: Scheme, caption: str, new_caption: str) -> None:
-    column = _find(scheme, caption)
-    if any(c.caption == new_caption for c in scheme.columns if c is not column):
-        raise DuplicateColumnCaption(
-            f"A column captioned {new_caption!r} already exists. Captions are "
-            "the only key used to address columns, so a duplicate would make "
-            "retarget_column and rename_column act on whichever one is found first."
-        )
-    set_field(column.element, "Caption", new_caption)
-    column.caption = new_caption
 
 
 def retarget_column(scheme: Scheme, caption: str, binding: Binding) -> None:

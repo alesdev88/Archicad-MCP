@@ -28,7 +28,6 @@ matches it.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
@@ -48,8 +47,6 @@ OPERATORS = BINARY_OPERATORS | UNARY_OPERATORS
 ELEMENT_TYPES_OPERATORS = ("is", "is_not")
 LOGICAL_OPERATORS = ("and", "or")
 
-_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-
 # Tolerance for numeric equality. Lengths come back from Archicad as doubles
 # in metres; 3000 mm typed as 3 must equal a wall that measures 2.9999999999.
 _ABS_TOL = 1e-6
@@ -58,10 +55,6 @@ _REL_TOL = 1e-9
 
 class CriteriaError(ValueError):
     """The query is malformed. str(exc) says what to fix."""
-
-
-def is_guid(text: str) -> bool:
-    return bool(_UUID.match(text))
 
 
 # ---------- cells: one element's value for one comparison ----------
@@ -143,7 +136,6 @@ class ClassificationTree:
 
     def __init__(self, items: Iterable[dict]):
         self._parent: dict[str, str | None] = {}
-        self._id_of: dict[str, str] = {}
         self._guid_of_id: dict[str, str] = {}
         self._walk(items, None)
 
@@ -155,7 +147,6 @@ class ClassificationTree:
                 continue
             self._parent[guid] = parent
             item_id = item.get("id") or ""
-            self._id_of[guid] = item_id
             # First occurrence wins; ids are unique within a system in practice.
             self._guid_of_id.setdefault(item_id.casefold(), guid)
             self._walk(item.get("children", []), guid)
@@ -168,9 +159,6 @@ class ClassificationTree:
         if ref in self._parent:
             return ref
         return self._guid_of_id.get(ref.casefold())
-
-    def id_of(self, guid: str) -> str | None:
-        return self._id_of.get(guid)
 
     def parent(self, guid: str) -> str | None:
         return self._parent.get(guid)
@@ -205,10 +193,6 @@ class Comparison:
     def system(self) -> str:
         """The classification system name, for kind == 'classification'."""
         return self.property[len(CLASSIFICATION_PREFIX):]
-
-    @property
-    def is_unary(self) -> bool:
-        return self.operator in UNARY_OPERATORS
 
 
 @dataclass(frozen=True)

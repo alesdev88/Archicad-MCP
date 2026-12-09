@@ -15,8 +15,6 @@ from archicad_mcp.rules.builtin.values import (
 )
 from archicad_mcp.rules.types import ModelSnapshot, RuleResult, Severity, ValueQuery
 
-TYPE_NAME = "unique-value"
-
 
 @dataclass(frozen=True)
 class UniqueValueRule:
