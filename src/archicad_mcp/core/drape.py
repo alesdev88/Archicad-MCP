@@ -86,12 +86,8 @@ def _closest(x, y, a, b) -> tuple[float, float]:
     return t, math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
 
 
-def _seg_dist(x, y, a, b) -> float:
-    return _closest(x, y, a, b)[1]
-
-
 def _ring_dist(x, y, ring) -> float:
-    return min(_seg_dist(x, y, ring[i], ring[(i + 1) % len(ring)]) for i in range(len(ring)))
+    return min(_closest(x, y, ring[i], ring[(i + 1) % len(ring)])[1] for i in range(len(ring)))
 
 
 def _covers(x, y, outline, holes) -> bool:
