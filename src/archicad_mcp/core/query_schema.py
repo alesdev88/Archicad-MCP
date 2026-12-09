@@ -12,25 +12,21 @@ criteria without pydantic or the gateway definitions in the way.
 """
 from __future__ import annotations
 
-import json
-import re
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from archicad_mcp.criteria import OPERATORS
+from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json
 
-_DEFINITIONS = Path(__file__).parent.parent / "gateway" / "definitions" / "common_schema_definitions.js"
+_DEFINITIONS = DEFINITIONS_DIR / "common_schema_definitions.js"
 
 
 @lru_cache(maxsize=1)
 def element_type_names() -> tuple[str, ...]:
     """Archicad element type names from the bundled schema, 'all' first."""
-    text = _DEFINITIONS.read_text(encoding="utf-8")
-    text = re.sub(r"^\s*(?:var|const|let)\s+\w+\s*=\s*", "", text, count=1).rstrip("; \n")
-    names = json.loads(text)["ElementType"]["enum"]
+    names = _load_js_json(_DEFINITIONS, "gSchemaDefinitions")["ElementType"]["enum"]
     return ("all", *names)
 
 

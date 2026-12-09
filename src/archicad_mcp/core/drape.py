@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from archicad_mcp.core.cdt import CDT
+from archicad_mcp.extract import element_payload
 
 EDGE_TOL = 0.001      # a point this close to an outline counts as inside
 CHORD_TOL = 0.001     # an outline arc becomes chords within this sagitta
@@ -238,7 +239,7 @@ def read_surfaces(conn, guids) -> SurfaceSet:
     unique = list(dict.fromkeys(str(g) for g in guids))
     if not unique:
         raise DrapeError("drape_on lists no elements.")
-    res = conn.tapir("GetDetailsOfElements", {"elements": [{"elementId": {"guid": g}} for g in unique]})
+    res = conn.tapir("GetDetailsOfElements", {"elements": element_payload(unique)})
     levels, out = None, []
     for g, e in zip(unique, res.get("detailsOfElements") or []):
         if "error" in e or "type" not in e:

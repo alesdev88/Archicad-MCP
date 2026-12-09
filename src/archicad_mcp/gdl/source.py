@@ -19,7 +19,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from archicad_mcp.gdl import toolchain
-from archicad_mcp.gdl.generate import ANCESTRY_GUIDS, DEFAULT_AUTHOR
+from archicad_mcp.gdl.generate import ANCESTRY_GUIDS, DEFAULT_AUTHOR, PARAMLIST_HEAD
 
 PARAM_TAGS = {
     "length": "Length", "angle": "Angle", "real": "RealNum",
@@ -45,23 +45,6 @@ HSF_VERSION = "46"  # both the 27 and 29 converters accept it and write their ow
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
 _GUID = re.compile(r"^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$")
 
-_PARAMLIST_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
-<ParamSection>
-\t<ParamSectHeader>
-\t\t<AutoHotspots>false</AutoHotspots>
-\t\t<StatBits>
-\t\t\t<STBit_UIDefault/>
-\t\t</StatBits>
-\t\t<WDLeftFrame>0</WDLeftFrame>
-\t\t<WDRightFrame>0</WDRightFrame>
-\t\t<WDTopFrame>0</WDTopFrame>
-\t\t<WDBotFrame>0</WDBotFrame>
-\t\t<LayFlags>65535</LayFlags>
-\t\t<WDMirrorThickness>0</WDMirrorThickness>
-\t\t<WDWallInset>0</WDWallInset>
-\t</ParamSectHeader>
-\t<Parameters SectVersion="27" SectionFlags="0" SubIdent="0">
-"""
 
 
 class SourceError(ValueError):
@@ -229,7 +212,7 @@ def paramlist_xml(params: list[Param]) -> str:
         else:
             rows.append(f"\t\t\t<Value>{_value_text(p, p.default)}</Value>")
         rows.append(f"\t\t</{tag}>")
-    return _PARAMLIST_HEAD + "\n".join(rows) + "\n\t</Parameters>\n</ParamSection>\n"
+    return PARAMLIST_HEAD + "\n".join(rows) + "\n\t</Parameters>\n</ParamSection>\n"
 
 
 def write_hsf(src: LibpartSource, hsf_dir: str | Path) -> Path:

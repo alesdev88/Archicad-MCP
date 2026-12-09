@@ -9,7 +9,8 @@ from archicad_mcp.rules.builtin.base import (
     is_missing,
     split_unread,
 )
-from archicad_mcp.rules.types import ModelSnapshot, RuleConfigError, RuleResult, Severity
+from archicad_mcp.rules.builtin.values import property_field
+from archicad_mcp.rules.types import ModelSnapshot, RuleResult, Severity
 
 
 @dataclass(frozen=True)
@@ -31,10 +32,7 @@ class PropertyRequiredRule:
     @classmethod
     def from_config(cls, cfg: dict) -> "PropertyRequiredRule":
         rule_id, severity, tags, applies_to = common_fields(cfg)
-        prop = cfg.get("property")
-        if not prop or not isinstance(prop, str):
-            raise RuleConfigError(f"rule {rule_id!r}: 'property' (string) is required")
-        return cls(rule_id, severity, tags, applies_to, prop)
+        return cls(rule_id, severity, tags, applies_to, property_field(cfg, rule_id))
 
     def check(self, snapshot: ModelSnapshot) -> RuleResult:
         split = split_unread(self, snapshot, self.needed_properties)
