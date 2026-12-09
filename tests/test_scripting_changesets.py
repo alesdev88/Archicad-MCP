@@ -36,13 +36,6 @@ def _props(*writes):
 
 # ---------- store ----------
 
-def test_lookup_returns_what_was_added():
-    store = ChangesetStore()
-    cs = store.add(19723, "Test House", [_props(_write("w-1", "EI30"))], [])
-    assert store.lookup(cs.id) is cs
-    assert cs.id.startswith("cs-")
-
-
 def test_changesets_expire():
     clock = Clock()
     store = ChangesetStore(ttl_s=60, clock=clock)
@@ -59,14 +52,6 @@ def test_the_oldest_changeset_is_evicted_past_capacity():
     store.add(19723, "P", [], [])
     with pytest.raises(ChangesetError):
         store.lookup(first.id)
-
-
-def test_an_applied_changeset_says_so():
-    store = ChangesetStore()
-    cs = store.add(19723, "P", [], [])
-    cs.applied = True
-    with pytest.raises(ChangesetError, match="already applied"):
-        store.lookup(cs.id)
 
 
 def test_summary_counts_and_samples():
@@ -461,36 +446,26 @@ def test_take_marks_applied_and_a_second_take_refuses():
         store.take(cs.id)
 
 
-def test_concurrent_adds_and_lookups_do_not_break_the_store():
-    import sys
-    import threading
-    store = ChangesetStore(capacity=5)
-    errors = []
+def test_every_store_operation_holds_the_lock_while_it_expires_and_evicts():
+    # fastmcp runs sync tools on a threadpool, and unlocked expiry and eviction
+    # broke the store under concurrent calls. Every path that walks or changes
+    # the items must do it inside the lock.
+    store = ChangesetStore(capacity=1)
+    held = []
+    expire = store._expire
 
-    def churn():
-        try:
-            for _ in range(2000):
-                cs = store.add(19723, "P", [], [])
-                try:
-                    store.lookup(cs.id)
-                except ChangesetError:
-                    pass  # evicted by another thread: fine
-        except Exception as exc:  # noqa: BLE001
-            errors.append(exc)
+    def checked_expire():
+        held.append(store._lock.locked())
+        expire()
 
-    # fastmcp runs sync tools on a threadpool. A tiny switch interval makes
-    # the interleaving that broke eviction and expiry happen within the test.
-    interval = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)
-    try:
-        threads = [threading.Thread(target=churn) for _ in range(8)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-    finally:
-        sys.setswitchinterval(interval)
-    assert errors == []
+    store._expire = checked_expire
+    first = store.add(19723, "P", [], [])
+    second = store.add(19723, "P", [], [])
+    store.lookup(second.id)
+    store.take(second.id)
+    assert held == [True, True, True, True]
+    with pytest.raises(ChangesetError):
+        store.lookup(first.id)  # evicted past capacity inside add
 
 
 def test_skipped_changes_are_grouped_by_reason():

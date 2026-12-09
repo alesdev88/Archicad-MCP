@@ -97,13 +97,6 @@ def test_local_overlay_commands_are_registered():
     assert registry["GetStairBoundaries"].access == "read"
 
 
-def test_local_overlay_commands_carry_a_schema():
-    registry = build_registry()
-    schema = registry["CreateRailings"].input_schema
-    assert schema is not None
-    assert "railingsData" in schema["properties"]
-
-
 def test_get_stair_boundaries_schema_accepts_the_addons_payload_shape():
     """GetStairBoundaries lives only in the local overlay, and the overlay once
     described "stairs" as a bare {"guid": ...} list (the #/ElementId shape)

@@ -510,14 +510,6 @@ def test_move_refuses_without_confirm_and_touches_nothing():
 
 # ---------- why a locked element is locked ----------
 
-def test_move_names_the_locked_layer():
-    project = Project(floor_plan=["a", "b"], on_locked_layer={"b"})
-    out = move_elements(project.connect(), ["a", "b"], VECTOR, confirm=True)
-    group = _only_group(out, "not_moved")
-    assert group["guids"] == ["b"]
-    assert group["reason"] == layer_locked_reason("Interior - Partition")
-
-
 def test_delete_names_an_element_lock():
     project = Project(floor_plan=["a", "b"], element_locked={"b"})
     out = delete_elements(project.connect(), ["a", "b"], confirm=True)

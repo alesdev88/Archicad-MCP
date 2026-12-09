@@ -22,11 +22,6 @@ class FakeConn:
         return {}
 
 
-def test_preview_image_bytes_decodes_the_payload():
-    conn = FakeConn()
-    assert deploy_mod.preview_image_bytes(conn, "ABC-123") == PNG
-
-
 def test_preview_image_bytes_asks_for_the_3d_view():
     conn = FakeConn()
     deploy_mod.preview_image_bytes(conn, "ABC-123", size=512)

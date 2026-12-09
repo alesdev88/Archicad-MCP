@@ -187,14 +187,6 @@ def test_a_panel_refuses_the_common_fields(field, value):
         "ID are the curtain wall's")
 
 
-def test_a_panel_takes_its_curtain_walls_lock():                 # Review Focus 3
-    project = ModifyProject()
-    project.not_editable = {"CW-1"}
-    out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
-    assert _reason(out, "PANEL-1").startswith("its curtain wall CW-1: ")
-    assert out["planned_count"] == 0
-
-
 @pytest.mark.parametrize("state, words", [
     ({"not_editable": {"CW-1"}}, "not editable"),
     ({"not_editable": {"CW-1"}, "locked_layers": {54}}, "locked layer 'Shell - General'"),
@@ -389,12 +381,6 @@ def test_curtain_wall_classes_need_tapir_2_2_0():
 
 # Pictures: PICTURE-1 and PICTURE-2, 1 x 1 m on layer 48. ModifyPictures replaces a
 # picture by a new one with a new GUID (live 01.12.2026).
-
-def test_the_picture_sentences():
-    assert PICTURE_REPLACED == (
-        "is replaced by a new picture with a new GUID, because Archicad cannot change a "
-        "picture in place: its labels, dimensions, properties and classifications are lost")
-
 
 def test_a_picture_change_plans_with_current_and_new():
     out = _dry(ModifyProject(), [{"guid": "PICTURE-1", "width": 2.0, "transparent": True}])

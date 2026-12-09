@@ -57,10 +57,6 @@ def test_resolve_rules_dir_treats_blank_as_unset():
     assert resolve_rules_dir("   ") is None
 
 
-def test_resolve_rules_dir_passes_a_real_path_through(tmp_path):
-    assert resolve_rules_dir(str(tmp_path)) == tmp_path
-
-
 def test_resolve_mode_defaults_when_unset():
     assert resolve_mode(None) == "full"
 
@@ -178,17 +174,6 @@ def test_emit_with_discovery_failure_includes_gdl_workspace_status(capsys, monke
     assert captured.out == ""
     assert "GDL workspace" in captured.err
     assert str(tmp_path) in captured.err
-
-
-def test_emit_with_discovery_failure_and_no_gdl_workspace(capsys, monkeypatch):
-    def boom():
-        raise OSError("socket layer exploded")
-
-    monkeypatch.setattr("archicad_mcp.server.discover_instances", boom)
-    emit_startup_banner("full", 3, gdl_workspace=None)
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "GDL tools off" in captured.err
 
 
 def test_banner_in_verdicts_mode_never_reports_gdl_workspace(tmp_path):

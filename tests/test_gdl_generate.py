@@ -215,9 +215,17 @@ def test_downscale_leaves_small_images_alone(tmp_path):
     assert src.read_bytes() == before
 
 
-def test_downscale_ignores_a_file_it_cannot_read(tmp_path):
+def test_downscale_ignores_a_file_it_cannot_read(tmp_path, monkeypatch):
+    # What Pillow raises for a file it cannot identify, without making it try
+    # every one of its format plugins on real junk (most of a second).
+    from PIL import Image, UnidentifiedImageError
+
     from archicad_mcp.gdl.generate import _downscale
 
+    def unreadable(path, *args, **kwargs):
+        raise UnidentifiedImageError(f"cannot identify image file {str(path)!r}")
+
+    monkeypatch.setattr(Image, "open", unreadable)
     junk = tmp_path / "notreally.jpg"
     junk.write_text("this is not an image")
     _downscale(junk)  # must not raise: a bad texture is not a build failure

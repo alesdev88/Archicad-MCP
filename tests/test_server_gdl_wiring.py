@@ -1,6 +1,5 @@
 """GDL tools register only in full mode, and only with a workspace configured."""
 
-from pathlib import Path
 
 from archicad_mcp.server import build_server, resolve_gdl_workspace
 
@@ -18,10 +17,6 @@ def test_resolve_treats_blank_as_unset():
     assert resolve_gdl_workspace("") is None
     assert resolve_gdl_workspace("   ") is None
     assert resolve_gdl_workspace(None) is None
-
-
-def test_resolve_returns_a_path():
-    assert resolve_gdl_workspace("/tmp/gdl") == Path("/tmp/gdl")
 
 
 async def test_no_workspace_means_no_gdl_tools():

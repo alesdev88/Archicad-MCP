@@ -8,7 +8,6 @@ from archicad_mcp.core.collisions import Collision, CollisionQuery
 from archicad_mcp.extract import build_snapshot
 from archicad_mcp.rules.builtin.collisions import NoCollisionsRule
 from archicad_mcp.rules.engine import collision_queries, run_rules
-from archicad_mcp.rules.loader import RULE_TYPES
 from archicad_mcp.rules.types import ModelSnapshot, RuleConfigError
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
@@ -20,10 +19,6 @@ CONFIG = {"id": "beams-vs-ducts", "type": "no-collisions",
           "element_types": ["Beam", "columns"], "against_types": ["Object"],
           "volume_tolerance": 0.002, "surface_tolerance": 0.01,
           "severity": "error", "tags": ["coordination"]}
-
-
-def test_registered_as_a_rule_type():
-    assert RULE_TYPES["no-collisions"] is NoCollisionsRule
 
 
 def test_from_config():

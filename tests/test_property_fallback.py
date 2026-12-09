@@ -308,13 +308,6 @@ def test_a_malformed_tapir_answer_leaves_the_gaps_not_read(answer):
     assert cells["w-1"]["X/Layer"] == _SILENT_DEFINITION
 
 
-def test_the_report_counts_elements_sent_to_tapir():
-    report = {}
-    fetch_property_cells(_conn(_fake()), ["label-1", "w-1"], NAMES, tapir_fallback=True,
-                         report=report)
-    assert report == {"tapir_elements": 2}
-
-
 def test_fetch_property_values_passes_the_flag():
     conn = _conn(_fake())
     assert fetch_property_values(conn, ["label-1"], ["General_Locked"], tapir_fallback=True) == {

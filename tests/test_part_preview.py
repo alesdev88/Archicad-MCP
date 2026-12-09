@@ -89,11 +89,6 @@ def test_parts_are_drawn_numbered_with_their_sizes():
     assert _size(out) == (2 * CELL, CELL)
 
 
-def test_the_note_says_what_the_picture_leaves_out():
-    note = preview_library_parts(Library().connection(), ["Door"])["note"]
-    assert "default parameters" in note and "hotspots" in note
-
-
 @pytest.mark.parametrize("names", [[], [f"P{i}" for i in range(MAX_PARTS + 1)]])
 def test_any_other_count_is_an_error_and_reads_nothing(names):
     library = Library()

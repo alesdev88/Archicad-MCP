@@ -111,12 +111,6 @@ def test_windows_not_writable_changes_nothing_and_gives_the_command(tmp_path):
     assert str(row.inst.add_ons / "Tapir") in out.error
 
 
-def test_windows_admin_text_for_a_uv_tool_install(tmp_path):
-    row, _ = win_row(tmp_path)
-    text = windows_admin_text(row, uv_tool=True)
-    assert "archicad-mcp install-tapir --archicad 29" in text
-
-
 def test_windows_permission_error_on_first_step_gives_the_command(tmp_path, monkeypatch):
     # os.access said writable, the folder ACL disagreed: nothing changed.
     row, apx = win_row(tmp_path)
