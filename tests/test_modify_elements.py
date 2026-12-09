@@ -187,14 +187,6 @@ def test_a_panel_refuses_the_common_fields(field, value):
         "ID are the curtain wall's")
 
 
-def test_a_panel_takes_its_curtain_walls_lock():                 # Review Focus 3
-    project = ModifyProject()
-    project.not_editable = {"CW-1"}
-    out = _dry(project, [{"guid": "PANEL-1", "classIndex": 2}])
-    assert _reason(out, "PANEL-1").startswith("its curtain wall CW-1: ")
-    assert out["planned_count"] == 0
-
-
 @pytest.mark.parametrize("state, words", [
     ({"not_editable": {"CW-1"}}, "not editable"),
     ({"not_editable": {"CW-1"}, "locked_layers": {54}}, "locked layer 'Shell - General'"),

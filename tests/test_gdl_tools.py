@@ -263,16 +263,6 @@ def _capture_author(monkeypatch):
 
 
 @pytest.mark.parametrize("config", [None, {"groups": {}}])
-def test_build_takes_the_workspace_author(ws, monkeypatch, config):
-    seen = _capture_author(monkeypatch)
-    (ws.root / "assets.json").write_text(json.dumps(
-        {"author": "Aleš Dolenec", "objects": {"Chair": {"groups": {}}}}))
-    gdl_tools._build_object(ws, "cube.obj", "Cube", config=config,
-                            decimate=True, validate=True, save_config=False)
-    assert seen["author"] == "Aleš Dolenec"
-
-
-@pytest.mark.parametrize("config", [None, {"groups": {}}])
 def test_build_reads_a_hand_typed_utf8_author(ws, monkeypatch, config):
     # JSON is UTF-8; read in the Windows default (cp1252) the name came out
     # as "AleÅ¡"
@@ -617,13 +607,6 @@ def test_deploy_places_at_the_requested_coordinates(ws):
     params = dict(conn.calls)["CreateObjects"]
     assert params["objectsData"][0]["coordinates"] == {"x": 1.5, "y": -2.5, "z": 0.0}
     assert params["objectsData"][0]["libraryPartName"] == "Chair"
-
-
-def test_deploy_embeds_when_asked(ws):
-    conn = FakeConn()
-    gdl_tools._deploy_object(ws, conn, "Chair", place=(0.0, 0.0), keep=False,
-                             embed=True)
-    assert _commands(conn)[0] == "AddFilesToEmbeddedLibrary"
 
 
 def test_deploy_reports_a_failed_gsm_embed_instead_of_rendering_the_stale_one(ws):

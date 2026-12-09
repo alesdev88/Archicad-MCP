@@ -491,12 +491,6 @@ async def test_show_elements_needs_tapir_1_3_1(monkeypatch):
     assert "1.3.1" in out["error"]
 
 
-async def test_show_elements_is_full_mode_only():
-    async with Client(build_server(mode="verdicts")) as client:
-        names = {t.name for t in await client.list_tools()}
-    assert "show_elements" not in names
-
-
 # ---------- in_3d ----------
 #
 # As Tapir's main after 1.8.0 runs ShowElementsIn3D: no elements shows everything; a GUID

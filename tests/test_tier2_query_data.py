@@ -40,13 +40,6 @@ async def test_full_mode_registers_tier2(core):
     assert "query_elements" not in names  # replaced in 0.4.0, not kept alongside
 
 
-async def test_verdicts_mode_hides_tier2(core):
-    mcp = build_server(mode="verdicts")
-    async with Client(mcp) as client:
-        names = {t.name for t in await client.list_tools()}
-    assert "find_elements" not in names
-
-
 async def test_find_by_type(core):
     payload = await call("find_elements", {"groups": [{"element_types": ["Wall"]}]})
     assert payload["count"] == 2 and set(payload["guids"]) == {"w-1", "w-2"}

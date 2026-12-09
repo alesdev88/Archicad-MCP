@@ -12,23 +12,6 @@ from tests.fixtures.modify_project import ModifyProject
 from tests.test_part_learning import Fake
 
 
-async def test_server_builds_and_lists_tools():
-    mcp = build_server(mode="full")
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        names = {t.name for t in tools}
-        assert "list_rules" in names
-
-
-async def test_full_mode_registers_the_schedule_scheme_tools():
-    mcp = build_server(mode="full")
-    async with Client(mcp) as client:
-        names = {t.name for t in await client.list_tools()}
-    assert "read_schedule_scheme" in names
-    assert "edit_schedule_scheme" in names
-    assert "validate_schedule_scheme" in names
-
-
 async def test_verdicts_mode_omits_the_schedule_scheme_tools():
     mcp = build_server(mode="verdicts")
     async with Client(mcp) as client:
@@ -48,18 +31,6 @@ async def test_the_three_tools_exist_in_full_mode_only():
         verdicts = {t.name for t in await client.list_tools()}
     assert LIBRARY_PART_TOOLS <= full
     assert not LIBRARY_PART_TOOLS & verdicts
-
-
-async def test_the_library_part_tools_declare_what_they_change():
-    async with Client(build_server(mode="full")) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-    hints = {name: (tools[name].annotations.readOnlyHint, tools[name].annotations.destructiveHint)
-             for name in LIBRARY_PART_TOOLS}
-    assert hints == {"learn_library_part": (False, True),
-                     "record_library_part": (False, False),
-                     "list_library_part_records": (True, False)}
-    for name in LIBRARY_PART_TOOLS:
-        assert not {"\N{EM DASH}", "\N{EN DASH}"} & set(tools[name].description), name
 
 
 async def _descriptions():

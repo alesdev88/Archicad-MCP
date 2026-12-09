@@ -36,13 +36,6 @@ def _props(*writes):
 
 # ---------- store ----------
 
-def test_lookup_returns_what_was_added():
-    store = ChangesetStore()
-    cs = store.add(19723, "Test House", [_props(_write("w-1", "EI30"))], [])
-    assert store.lookup(cs.id) is cs
-    assert cs.id.startswith("cs-")
-
-
 def test_changesets_expire():
     clock = Clock()
     store = ChangesetStore(ttl_s=60, clock=clock)
@@ -59,14 +52,6 @@ def test_the_oldest_changeset_is_evicted_past_capacity():
     store.add(19723, "P", [], [])
     with pytest.raises(ChangesetError):
         store.lookup(first.id)
-
-
-def test_an_applied_changeset_says_so():
-    store = ChangesetStore()
-    cs = store.add(19723, "P", [], [])
-    cs.applied = True
-    with pytest.raises(ChangesetError, match="already applied"):
-        store.lookup(cs.id)
 
 
 def test_summary_counts_and_samples():

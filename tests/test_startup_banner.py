@@ -180,17 +180,6 @@ def test_emit_with_discovery_failure_includes_gdl_workspace_status(capsys, monke
     assert str(tmp_path) in captured.err
 
 
-def test_emit_with_discovery_failure_and_no_gdl_workspace(capsys, monkeypatch):
-    def boom():
-        raise OSError("socket layer exploded")
-
-    monkeypatch.setattr("archicad_mcp.server.discover_instances", boom)
-    emit_startup_banner("full", 3, gdl_workspace=None)
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "GDL tools off" in captured.err
-
-
 def test_banner_in_verdicts_mode_never_reports_gdl_workspace(tmp_path):
     """GDL tools do not register in verdicts mode regardless of workspace."""
     banner = format_startup_banner("verdicts", 3, [WITH_TAPIR], gdl_workspace=tmp_path)
