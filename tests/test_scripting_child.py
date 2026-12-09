@@ -1,5 +1,5 @@
 """run_child spawns a real interpreter. Scripts here never touch Archicad."""
-import time
+import subprocess
 
 from archicad_mcp.scripting.child import run_child
 
@@ -39,11 +39,20 @@ def test_a_hard_exit_reports_the_exit_code_and_stderr():
     assert "boom" in reply["stderr"]
 
 
-def test_an_endless_script_is_stopped_at_the_timeout():
-    started = time.monotonic()
+def test_an_endless_script_is_stopped_at_the_timeout(monkeypatch):
+    # subprocess.run kills the child when its timeout passes; what is ours is
+    # handing it the timeout and turning TimeoutExpired into an answer.
+    import archicad_mcp.scripting.child as child_mod
+    seen = {}
+
+    def run(args, *, timeout, **kwargs):
+        seen["timeout"] = timeout
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(child_mod.subprocess, "run", run)
     reply = run_child("while True:\n    pass", PORT, 2)
+    assert seen["timeout"] == 2
     assert reply == {"error": "script timed out after 2 s and was stopped"}
-    assert time.monotonic() - started < 15
 
 
 def test_a_huge_print_does_not_corrupt_the_reply():

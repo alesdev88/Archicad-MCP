@@ -79,11 +79,20 @@ def test_a_regular_grid_triangulates_and_tiles_the_square():
 
 
 def test_a_long_straight_constraint_through_many_points_does_not_overflow():
-    # review, 12.10.2026: one recursion per point on the line overflowed past about 1000 points
-    pts = [(float(x), 0.0) for x in range(1201)] + [(600.0, 50.0), (600.0, -50.0)]
+    # review, 12.10.2026: one recursion per point on the line overflowed past about 1000 points.
+    # A recursion limit only 150 frames above this one shows the same overflow with 400 points,
+    # in a fraction of the time 1200 take to triangulate.
+    import sys
+    import traceback
+    pts = [(float(x), 0.0) for x in range(401)] + [(200.0, 50.0), (200.0, -50.0)]
     cdt = CDT(pts)
-    assert cdt.add_constraint(0, 1200)
-    assert all(frozenset((i, i + 1)) in _edges(cdt) for i in range(1200))
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(traceback.extract_stack()) + 150)
+    try:
+        assert cdt.add_constraint(0, 400)
+    finally:
+        sys.setrecursionlimit(limit)
+    assert all(frozenset((i, i + 1)) in _edges(cdt) for i in range(400))
 
 
 def test_constraints_along_a_turned_row_of_points_leave_no_flat_triangles():
