@@ -19,10 +19,18 @@ other routes, the Tapir installer in full, and the settings.
 ## Claude Desktop extension
 
 Download the bundle for your platform from the
-[latest release](https://github.com/alesdev88/Archicad-MCP/releases/latest),
-open **Settings > Extensions** in Claude Desktop and drag it in. Mode, office
-rules folder and the property-read ceiling then appear as fields in the
-extension's settings. An empty field falls back to the default under
+[latest release](https://github.com/alesdev88/Archicad-MCP/releases/latest)
+and install it in one of these ways:
+
+- Double-click the `.mcpb`, and Claude Desktop shows its install dialog.
+- In Claude Desktop, open **Settings > Desktop app**, choose **Manage** next to
+  Extensions, and drag the file onto the page.
+- On the same page, choose **Advanced settings**, then **Install Extension…**,
+  and pick the file.
+
+Older versions of Claude Desktop have the page at **Settings > Extensions**.
+Mode, office rules folder and the property-read ceiling then appear as fields in
+the extension's settings. An empty field falls back to the default under
 [Configuration](#configuration).
 
 The bundle holds a complete CPython 3.12 and every dependency, so it starts on a
@@ -35,8 +43,8 @@ on its version until a newer file is installed. The `update_extension` tool
 compares the versions, and once you confirm it downloads the bundle for your
 platform, checks its sha256 and opens it, so Desktop shows its usual install
 dialog. Nothing is installed until you accept there. Afterwards, check that the
-office rules folder is still set. To do it by hand, drag the newest bundle into
-**Settings > Extensions**, over the installed one.
+office rules folder is still set. To do it by hand, install the newest bundle
+over the installed one in any of the ways above.
 
 On macOS the bundle is opened in the Claude Desktop the extension runs in, and
 the result names it as `opened_in`. That matters with two installs, a personal
@@ -62,8 +70,11 @@ through FastMCP, no longer publishes macOS x86_64 wheels, so that bundle could
 only be built on an Intel Mac. Intel Macs use the manual install below.
 
 On a Team or Enterprise plan an owner can upload the bundle under
-**Organization settings > Connectors > Desktop**, which makes it a one-click
-install for everyone.
+**Organization settings > Connectors > Desktop > Add custom extension** and then
+add it to the team, which makes it a one-click install for everyone. Once an
+owner turns on that page's **Allowlist**, members can no longer install bundles
+from a file, so this route is then the only one. If Extensions is missing from
+Settings, the organization has turned extensions off.
 
 ## Manual install
 
@@ -80,7 +91,11 @@ uv tool install archicad-mcp-server
 which archicad-mcp                                    # ~/.local/bin/archicad-mcp
 ```
 
-Then edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+Then add the server to Claude Desktop's config file,
+`~/Library/Application Support/Claude/claude_desktop_config.json`. Claude
+Desktop opens it for you, and creates it if it is missing: in Settings, choose
+**Edit config** (under **Developer**). Add the `archicad` entry inside
+`mcpServers`, keeping any other servers there:
 
 ```json
 {
@@ -95,7 +110,11 @@ Then edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ```
 
 Use the absolute path: Claude Desktop does not inherit your shell's `PATH`, so a
-bare `"archicad-mcp"` usually fails to start. Restart Claude Desktop afterwards.
+bare `"archicad-mcp"` usually fails to start. Then choose **Reload servers** if
+Claude Desktop offers it, or quit Claude Desktop completely and reopen it. The
+server then appears in Settings under **Local MCP servers**, separate from
+extensions. If it is missing, Claude skipped the entry or the server failed to
+start: see [Check it works](#check-it-works).
 
 ### Windows
 
@@ -105,7 +124,8 @@ uv tool install archicad-mcp-server
 where.exe archicad-mcp                                # %USERPROFILE%\.local\bin\archicad-mcp.exe
 ```
 
-Then edit `%APPDATA%\Claude\claude_desktop_config.json`:
+Then add the server to `%APPDATA%\Claude\claude_desktop_config.json`, opened
+from Claude Desktop's Settings with **Edit config** as on macOS:
 
 ```json
 {
@@ -119,8 +139,8 @@ Then edit `%APPDATA%\Claude\claude_desktop_config.json`:
 }
 ```
 
-Backslashes are doubled in JSON, and the `.exe` matters. Restart Claude Desktop
-afterwards.
+Backslashes are doubled in JSON, and the `.exe` matters. Then reload the
+servers or restart Claude Desktop, as on macOS.
 
 ### Claude Code
 
@@ -131,24 +151,61 @@ uv tool install archicad-mcp-server
 claude mcp add archicad -- archicad-mcp --mode full
 ```
 
-### Codex
+### ChatGPT desktop app and Codex
 
-OpenAI's Codex CLI runs local servers directly, so nothing leaves the machine:
+The Codex app is now part of OpenAI's ChatGPT desktop app (macOS and Windows).
+The app, the Codex CLI and the Codex IDE extension run local servers directly,
+so nothing leaves the machine, and they share one list of servers in
+`~/.codex/config.toml` (`%USERPROFILE%\.codex\config.toml` on Windows). Add the
+server with any one of them, after `uv tool install archicad-mcp-server` as
+above.
+
+**In the app:** open **Settings > Plugins > MCP servers** and choose **Add
+server**. Choose **STDIO**, name it `archicad`, and fill in:
+
+| Field | Value |
+|---|---|
+| Command to launch | the full path from `which archicad-mcp` (`where.exe` on Windows) |
+| Arguments | `--mode`, `full` |
+| Environment variables | `ARCHICAD_MCP_RULES_DIR` = your rules folder, if you have one |
+
+Save, and restart the app if it asks. Use the full path, as for Claude Desktop:
+an app started from the Dock or Start menu does not get your shell's `PATH`.
+
+**With the Codex CLI:**
 
 ```bash
-codex mcp add archicad -- archicad-mcp --mode full
+codex mcp add archicad --env ARCHICAD_MCP_RULES_DIR=/Users/YOU/office-rules -- ~/.local/bin/archicad-mcp --mode full
 ```
 
-### ChatGPT
+Leave out `--env ...` when you have no rules folder. `codex mcp list` shows what
+is set up.
 
-ChatGPT only talks to remote MCP servers over HTTPS, and this server has to run
-on the machine that runs Archicad. So: serve over HTTP on that machine, tunnel it
-to a public HTTPS URL, and register the URL as a custom connector.
+**Or edit `config.toml`** directly:
+
+```toml
+[mcp_servers.archicad]
+command = "/Users/YOU/.local/bin/archicad-mcp"
+args = ["--mode", "full"]
+
+[mcp_servers.archicad.env]
+ARCHICAD_MCP_RULES_DIR = "/Users/YOU/office-rules"
+```
+
+On Windows the command is `C:\\Users\\YOU\\.local\\bin\\archicad-mcp.exe`, with
+the backslashes doubled as in JSON.
+
+### ChatGPT on the web
+
+ChatGPT on the web reaches only remote MCP servers, and this server has to run
+on the machine that runs Archicad. The desktop app above avoids all of this.
+For the web: serve over HTTP on that machine, tunnel it to a public HTTPS URL,
+and add the URL as a custom MCP server.
 
 > [!CAUTION]
 > Whoever reaches that URL drives your open Archicad model: every property is
 > readable, and in `full` mode elements can be edited, deleted and published.
-> ChatGPT custom connectors authenticate with OAuth or not at all, so this
+> ChatGPT's custom MCP servers authenticate with OAuth or not at all, so this
 > server adds no token of its own. Put access control in front of the tunnel
 > (Cloudflare Access, ngrok's OAuth or IP restrictions), prefer `--mode
 > verdicts`, and stop the server when you are done.
@@ -159,10 +216,18 @@ cloudflared tunnel --url http://localhost:8000                   # or: ngrok htt
 ```
 
 The MCP endpoint is the tunnel's public URL plus `/mcp`. In ChatGPT on the web,
-turn on **Settings > Connectors > Advanced > Developer mode** (Plus, Pro,
-Business, Enterprise or Edu), then **Settings > Connectors > Create**: name it
-`Archicad`, paste `https://<your-tunnel>/mcp`, tick *I trust this provider*. In a
-new chat, enable it under **+ > More > Developer mode**; this is per chat.
+open [Plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP
+server**. Name it `Archicad`, enter `https://<your-tunnel>/mcp` as the
+**Server URL**, set authentication to **No authentication**, accept the risk
+warning (**I understand and want to continue**) and select **Create as a
+plugin**. Install the plugin, then in a chat type `@` and pick it. Developer
+mode no longer has to be turned on first. A workspace admin can stop members
+adding custom MCP servers.
+
+OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+is an alternative to a public URL for organizations on the OpenAI Platform: its
+`tunnel-client` connects out to OpenAI and passes requests to the local server,
+and you choose **Tunnel** instead of a server URL in the form above.
 
 ## Tapir
 
@@ -260,7 +325,7 @@ missing, which tools degrade and the install command.
 | `--mode` | `ARCHICAD_MCP_MODE` | `full` | `full` or `verdicts` (below) |
 | `--rules-dir` | `ARCHICAD_MCP_RULES_DIR` | bundled examples | Folder of YAML rule files |
 | `--port` | n/a | auto-detect `19723`-`19743` | Pin when several Archicads run at once |
-| `--transport` | `ARCHICAD_MCP_TRANSPORT` | `stdio` | `stdio` for Claude Desktop, Claude Code and Codex; `http` (Streamable HTTP at `/mcp`) for ChatGPT and other remote clients |
+| `--transport` | `ARCHICAD_MCP_TRANSPORT` | `stdio` | `stdio` for Claude Desktop, Claude Code, the ChatGPT desktop app and Codex; `http` (Streamable HTTP at `/mcp`) for ChatGPT on the web and other remote clients |
 | `--host` | n/a | `127.0.0.1` | Bind address, `--transport http` only |
 | `--http-port` | n/a | `8000` | Listen port, `--transport http` only. Not the Archicad port |
 | `--enable-scripts` | `ARCHICAD_MCP_SCRIPTS` | off | Expose `run_script` and `apply_changeset` ([Scripting](scripting.md)) |
@@ -278,9 +343,10 @@ is set.
 
 | Install | Where to set it |
 |---|---|
-| Claude Desktop extension | Settings > Extensions > Archicad > **Office rules folder** |
+| Claude Desktop extension | The extension's settings: **Settings > Desktop app > Manage** next to Extensions (older versions: **Settings > Extensions**) > Archicad > **Office rules folder** |
 | Manual install + Claude Desktop | `"env": { "ARCHICAD_MCP_RULES_DIR": "/absolute/path" }` in `claude_desktop_config.json`, as above |
 | Claude Code | `claude mcp add archicad -e ARCHICAD_MCP_RULES_DIR=/absolute/path -- archicad-mcp --mode full` |
+| ChatGPT desktop app, Codex | **Environment variables** in the app's server form, `--env` for `codex mcp add`, or `[mcp_servers.archicad.env]` in `config.toml`, as above |
 | Any shell | `archicad-mcp --rules-dir /absolute/path`, or export `ARCHICAD_MCP_RULES_DIR`. The flag wins. |
 
 Use an absolute path; a relative one resolves against wherever the client
