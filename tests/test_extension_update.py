@@ -210,7 +210,7 @@ def test_failing_to_open_keeps_the_file_and_says_how_to_install_it(tmp_path, mon
     result = _run(tmp_path, client, confirm=True)
     path = tmp_path / "update" / MAC_FILE
     assert result["opened"] is False and path.is_file()
-    assert str(path) in result["next_step"] and "Settings > Extensions" in result["next_step"]
+    assert str(path) in result["next_step"] and "Settings > Desktop app" in result["next_step"]
 
 
 def _opens(monkeypatch, refuse=()):

@@ -229,8 +229,9 @@ def run(confirm: bool = False, *, prefix: Path | None = None,
         app = open_bundle(path, platform)
     except (OSError, subprocess.SubprocessError) as exc:
         return {**result, "opened": False, "next_step": (
-            f"The file is downloaded and checked, but opening it failed ({exc}). Drag {path} "
-            "into Claude Desktop's Settings > Extensions to install it.")}
+            f"The file is downloaded and checked, but opening it failed ({exc}). Double-click "
+            f"{path}, or drag it onto Claude Desktop's extensions page (Settings > Desktop app > "
+            "Manage next to Extensions; Settings > Extensions in older versions).")}
     if app is not None:
         result["opened_in"] = str(app)
     return {**result, "opened": True, "next_step": (

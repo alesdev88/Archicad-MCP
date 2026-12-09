@@ -5,7 +5,6 @@ import functools
 import os
 import sys
 import threading
-from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -23,9 +22,10 @@ from archicad_mcp.connection import (
     get_connection,
 )
 from archicad_mcp.core import save as _save
+from archicad_mcp.core.model_summary import model_summary
 from archicad_mcp.core.project import scrub_credentials
 from archicad_mcp.core.query_schema import GroupSpec, groups_to_dicts
-from archicad_mcp.extract import build_snapshot, coverage_of, owned_objects
+from archicad_mcp.extract import build_snapshot
 from archicad_mcp.rules.engine import (
     collision_queries,
     data_needs,
@@ -34,6 +34,7 @@ from archicad_mcp.rules.engine import (
     ifc_story_types,
     property_needs,
     run_rules,
+    value_queries,
 )
 from archicad_mcp.rules.loader import load_rules
 from archicad_mcp.rules.types import Verdict
@@ -124,6 +125,8 @@ def build_server(
     mcp = FastMCP("archicad-mcp")
     loaded = load_rules(rules_dir)
     default_port = port
+    # Verdicts mode leaves out the model values a rule's message names.
+    model_data = mode == "full"
     # Carried on the server so main() can report it without loading rules twice.
     mcp.archicad_rule_count = len(loaded.rules)
     mcp.archicad_rule_errors = len(loaded.errors)
@@ -151,7 +154,8 @@ def build_server(
         snapshot = build_snapshot(conn, data_needs(rules), property_needs(rules),
                                   element_types=element_type_scope(rules),
                                   collision_queries=collision_queries(rules),
-                                  ifc_story_types=ifc_story_types(rules))
+                                  ifc_story_types=ifc_story_types(rules),
+                                  value_queries=value_queries(rules))
         return run_rules(rules, snapshot)
 
     # ---------- Tier 1: verdict tools (both modes) ----------
@@ -170,9 +174,14 @@ def build_server(
 
     @mcp.tool(description="Aggregate element counts. by_type is always returned "
                           "(cheap and safe). Set include_layer_story=true to also "
-                          "break down by layer and story, which reads a property "
-                          "across every element and is refused on very large models "
-                          "(can crash Archicad). Counts only, never element data. "
+                          "break down by layer and story. Counts only, never element "
+                          "data. With Tapir 2.2.0 or newer Tapir's GetModelSummary "
+                          "counts it all (counted_by says so) and reads no property: "
+                          "sub-elements (beam and column segments, curtain wall, stair "
+                          "and railing parts) are counted apart in 'parts', and "
+                          "include_layer_story adds by_renovation_status. Without it, "
+                          "include_layer_story reads a property across every element "
+                          "and is refused on very large models (can crash Archicad). "
                           "'coverage' says what element_count spans: 'whole-plan' "
                           "with the Tapir add-on, 'model-elements-only' without it "
                           "(then it is NOT a project total). 'owned_parts' counts apart "
@@ -183,25 +192,7 @@ def build_server(
     def get_model_summary(include_layer_story: bool = False,
                           port: int | None = None) -> dict:
         conn = get_connection(port if port is not None else default_port)
-        needs = frozenset({"elements", "properties", "story"}) if include_layer_story \
-            else frozenset({"elements"})
-        snapshot = build_snapshot(conn, needs=needs)
-        owned = owned_objects(conn, [e.guid for e in snapshot.elements
-                                     if e.element_type == "Object"])
-        by_type = Counter(e.element_type for e in snapshot.elements if e.guid not in owned)
-        result = {"element_count": len(snapshot.elements),
-                  "by_type": dict(by_type), **coverage_of(conn)}
-        if owned:
-            # GDL parts of a stair or another element, which the official API types
-            # Object: counted apart so by_type's Object is what was placed as one.
-            result["owned_parts"] = {"Object": len(owned)}
-        if include_layer_story:
-            by_layer = Counter(e.layer for e in snapshot.elements if e.layer)
-            by_story = Counter(str(e.story) for e in snapshot.elements
-                               if e.story is not None)
-            result["by_layer"] = dict(by_layer)
-            result["by_story"] = dict(by_story)
-        return result
+        return model_summary(conn, include_layer_story)
 
     @mcp.tool(description="List loaded QA rules (id, type, severity, tags) and any "
                           "rule-file load errors.",
@@ -221,14 +212,14 @@ def build_server(
     @_guarded
     def run_rule(rule_id: str, port: int | None = None) -> dict:
         rules = _rules_subset(rule_id=rule_id)
-        return _verdict_for(rules, port).to_dict()
+        return _verdict_for(rules, port).to_dict(model_data)
 
     @mcp.tool(description="Run all loaded QA rules (optionally only those tagged with "
                           "'ruleset') against the open model. Returns a scored verdict.",
               **_tool_meta("Audit delivery readiness", read_only=True, destructive=False))
     @_guarded
     def audit_delivery_readiness(ruleset: str | None = None, port: int | None = None) -> dict:
-        return _verdict_for(_rules_subset(ruleset=ruleset), port).to_dict()
+        return _verdict_for(_rules_subset(ruleset=ruleset), port).to_dict(model_data)
 
     @mcp.tool(description="Run only the IFC-related QA rules to check IFC export "
                           "readiness. Requires the Tapir add-on for IFC data.",
@@ -239,7 +230,7 @@ def build_server(
         if not ifc_rules:
             return {"error": "No IFC rules configured. Add 'ifc-property-required' or "
                              "'ifc-spatial-structure' rules to your rules directory."}
-        return _verdict_for(ifc_rules, port).to_dict()
+        return _verdict_for(ifc_rules, port).to_dict(model_data)
 
     highlight_text = ("Highlight the elements failing a rule in the Archicad window and "
                       "zoom to them (zoom=false to leave the view). Highlights every story "
@@ -274,7 +265,8 @@ def build_server(
         "reads that can crash Archicad 29 and lose unsaved work: property reads in "
         "get_element_data, set_element_data, find_elements with property comparisons, "
         "audit_delivery_readiness, run_rule, verify_ifc_export_readiness, "
-        "get_model_summary with include_layer_story, modify_elements, and moving or "
+        "get_model_summary with include_layer_story before Tapir 2.2.0, modify_elements, "
+        "and moving or "
         "deleting a locked element. A project never saved, or made in "
         "an older Archicad, needs File > Save As in Archicad; this tool does no Save As "
         "and says why a save was refused. On Teamwork it saves your local copy and never "
@@ -339,8 +331,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "'not_read' lists the properties nothing could read on some elements, with "
         "the reason (the official API refuses them, and Tapir 2.0.0 or newer was not "
         "there or did not answer); such a pair matches no operator, so check it before "
-        "trusting a count. Property comparisons read values in the server (no API filters by "
-        "property); a read spanning more than the element ceiling is refused, "
+        "trusting a count. Property comparisons read values in the server, not through "
+        "Tapir's property criteria; a read spanning more than the element ceiling is refused, "
         "so narrow with element_types, story or classification first."),
               **_tool_meta("Find elements by criteria", read_only=True, destructive=False))
     @_guarded
@@ -508,8 +500,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "electrical_device, electrical_circuit (Archicad 30); markers section, "
         "elevation, interior_elevation, detail_marker, worksheet_marker; hotlink_instance; 2D "
         "line, arc, circle, polyline, spline, hatch, hotspot, text, label, "
-        "keynote_label; dimension, level_dimension, wall_thickness_dimension, "
-        "section_dimension; "
+        "keynote_label, picture, change_marker; dimension, level_dimension, "
+        "wall_thickness_dimension, section_dimension, angle_dimension, radial_dimension; "
         "drawing (on a layout). Plurals and Tapir command names work too. Items use "
         "Tapir's field names and units (metres, radians): call with items=[] to get "
         "the item schema for a type, with notes on what the schema leaves out (which "
@@ -556,7 +548,10 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "element placed whose leaves Archicad refused. On a Tapir newer than 1.8.0, "
         "database ({\"guid\": ...}, from GetDatabaseIdFromNavigatorItemId) puts lines, "
         "arcs, circles, polylines, splines, hatches, hotspots, texts or labels into that "
-        "layout's, section's or other view's database instead of the active window's."),
+        "layout's, section's or other view's database instead of the active window's; "
+        "on Tapir 2.1.0 and newer it also puts level dimensions into a floor plan, "
+        "worksheet or detail. From Tapir 2.2.0 an item takes drawIndex, its Display "
+        "Order level (1 to 14), in the same undo step."),
               **_tool_meta("Create elements", read_only=False, destructive=True))
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,
@@ -750,7 +745,22 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "Tapir newer than 1.8.0 so do stairs (ModifyStairs), railings (ModifyRailings), "
         "sections and elevations (ModifySections) and detail and worksheet markers "
         "(ModifyDetailMarkers); on those last two the reference ID shown in the marker is "
-        "reference_id, as id stays the Element ID. "
+        "reference_id, as id stays the Element ID. On Tapir 2.0.1 and newer so do "
+        "hatches (ModifyHatches), polylines (ModifyPolylines), angle and radial dimensions "
+        "(ModifyAngleDimensions, ModifyRadialDimensions from 2.0.2; settings only, never "
+        "the measured lines or arc), pictures (ModifyPictures) and curtain wall panels "
+        "(ModifyCurtainWallPanels: classIndex only, the panel class, 1 or more; a panel "
+        "takes its curtain wall's editability; live on Archicad 29 build 5101 with Tapir "
+        "2.0.2 Archicad applied no class change, which comes back under failed). From Tapir "
+        "2.2.0 a curtain wall takes frameClasses and panelClasses (ModifyCurtainWallClasses, "
+        "each class by classIndex or className; every frame or panel of the class takes the "
+        "change) and no other field of its own. A panel or a picture takes no story, "
+        "layer, draw_order or id. Archicad cannot change a picture in place: a picture the "
+        "call changes is replaced by a new one with a new GUID, losing its labels, "
+        "dimensions, properties and classifications, so a commit replaces pictures only "
+        "with replace_pictures=true (without it they are skipped and the rest is sent); a "
+        "call that would change nothing on a picture is skipped either way, and "
+        "'replaced' lists each replaced picture's new GUID. "
         "Attribute fields (buildingMaterialId, compositeId, profileId, surfaceId, "
         "lineTypeId, sectionFillId, ...) take a name. Lengths in metres, angles in "
         "radians, text sizes in mm. Partial coordinates, dimensions and visibility "
@@ -768,12 +778,19 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "create_elements has the rules for reading a sketch. A commit reads the "
         "elements back: 'modified' counts what landed, 'failed' "
         "groups Archicad's refusals, 'not_applied' lists fields Archicad answered "
-        "success for but did not change."),
+        "success for but did not change. one_undo_step=true commits as one undo step "
+        "through Tapir 2.2.0's ExecuteCommands; if any command fails, Archicad rolls back "
+        "all of it (rolled_back, modified 0). A call it cannot carry (some types' commands, "
+        "pictures, leaves, a grouped keep_elevation move) is refused before anything is "
+        "sent, and the dry run says so."),
         **_tool_meta("Modify elements", read_only=False, destructive=True))
     @_guarded
     def modify_elements(changes: list[dict], dry_run: bool = True,
+                        replace_pictures: bool = False, one_undo_step: bool = False,
                         port: int | None = None) -> dict:
-        return _modify.modify_elements(_conn(port), changes, dry_run, records=records)
+        return _modify.modify_elements(_conn(port), changes, dry_run, records=records,
+                                       replace_pictures=replace_pictures,
+                                       one_undo_step=one_undo_step)
 
     from archicad_mcp.core import favorites as _favorites
 
@@ -828,8 +845,12 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "rest are read back afterwards. Returns requested; "
                           "deleted, the count that is really gone; not_deleted "
                           "grouped by reason with the GUIDs; active_window when "
-                          "anything was refused up front; and stopped if the "
-                          "delete command itself errored.",
+                          "anything was refused up front; stopped if the "
+                          "delete command itself errored; and, from Tapir 2.1.0, "
+                          "also_deleted: what Archicad deleted with them because it "
+                          "belongs to one (a wall's or slab's doors, windows and "
+                          "openings, a roof's skylights, the railings on a deleted "
+                          "edge), with the GUIDs.",
               **_tool_meta("Delete elements", read_only=False, destructive=True))
     @_guarded
     def delete_elements(guids: list[str], confirm: bool = False,
@@ -1388,6 +1409,11 @@ def _instance_line(info: InstanceInfo, mode: str) -> str:
                 f"commands{detail}: it has no project open, or a modal dialog "
                 "is blocking the API. Close any open dialog or open a project")
     parts = [f"Archicad {info.version} (build {info.build}) on port {info.port}"]
+    if info.status_error:
+        # Answered GetProductInfo, then timed out: nothing is known about
+        # Tapir, so no install advice.
+        return (f"{_BANNER_PREFIX} {parts[0]} answered, then {info.status_error}. "
+                "It is probably busy; tools connect on demand once it is free")
     # verdicts mode exists to keep project identity out of what this server
     # surfaces; the log is no exception.
     if info.project_name and mode != "verdicts":

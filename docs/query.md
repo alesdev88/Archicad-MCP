@@ -13,12 +13,14 @@ repo keeps few, sharp tools, and two overlapping query tools is the opposite.
 ## What Archicad can and cannot filter
 
 Live-probed on Archicad 29 build 5101 with Tapir 1.5.9 on 03.09.2026, across
-the 311 commands in the bundled catalog:
+the 311 commands in the bundled catalog. What the table says of Tapir 2.0.0
+and 2.2.0 is from the bundled Tapir 2.2.0 definitions:
 
 | Question | Answer |
 |---|---|
-| Does any command filter elements by property value server-side? | **No.** Tapir `FilterElements` knows 13 flags (visibility, editability, floor, workspace). The official `GetElementsByClassification` matches one exact item. |
+| Does any command filter elements by property value server-side? | **Yes, since Tapir 2.0.0, and `find_elements` does not use it.** On Tapir 1.5.9 none did: `FilterElements` knew 13 flags (visibility, editability, floor, workspace), and the official `GetElementsByClassification` matches one exact item. Tapir 2.0.0's `GetElementsByCriteria` takes property criteria: `equals`, `notEquals`, `contains`, four orderings, and value statuses (`hasValue`, `isUserUndefined`, `isNotAvailable`, `isDefault`, `hasCustomValue`). A value is a string: numbers compare in internal units (m, m², m³, rad), everything else as the displayed text, case-insensitively. Tapir 2.2.0's `GetElementTable`, `GetModelSummary` and `GetPropertyValueSummary` take the same criteria. They have no `starts_with`, `ends_with` or `does_not_contain` and no classification tests, they compare an option by its displayed text where `find_elements` uses the non-localized value when there is one, and a value they compare is still read inside Archicad. |
 | Where do property values come from? | `GetPropertyValuesOfElements`, the command that can crash Archicad ([known issues](known-issues.md#reading-property-values-can-crash-archicad)). |
+| Can the Element ID and the layer be read without `GetPropertyValuesOfElements`? | With Tapir 2.2.0, yes: `GetElementTable` answers its `ElementID` and `Layer` field columns as one row of strings per element, a page at a time. A value is empty both when the element has none and when the property is not available for it. Its property columns are property reads like any other. |
 | Can element types be narrowed server-side? | Yes, Tapir `GetElementsByType`, one call per type. |
 | Can a property's availability be known without reading values? | For user-defined properties, yes: `GetPropertyDefinitionAvailability` lists the classification items the definition applies to, expanded to every descendant. Checked against 228 custom definitions on one wall: 0 disagreements with the wall's own available-property list. Built-ins report nothing here. |
 | Where do property definitions come from? | Tapir `GetAllProperties`: 1619 built-in definitions plus the custom ones, with group, name, types, editability and enum values, in one call. |
@@ -144,22 +146,30 @@ Numeric values are in SI base units, the units the JSON API itself uses:
 | Angle | radian |
 
 Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
-`false`. Enum values are their display text. Story values are integers.
+`false`. An option compares as its non-localized value where Archicad has one,
+else its display text. Story values are integers.
 
 ### Result
 
 ```json
 {"count": 12, "guids": ["..."], "by_type": {"Wall": 12},
- "candidates": 140, "property_reads": 140, "skipped_not_available": 3,
+ "candidates": 140, "property_reads": 140, "table_reads": 140,
+ "skipped_not_available": 3,
  "not_read": [{"reason": "...", "properties": ["..."], "cells": 2}],
  "coverage": "whole-plan", "notes": []}
 ```
 
 - `candidates`: how many elements the type filters left for the criteria to test.
 - `property_reads`: how many elements were sent to `GetPropertyValuesOfElements`,
-  counting an element again when it was also sent to Tapir's own
-  `GetPropertyValuesOfElements` for the values the official API refused.
+  counting an element again when it was also sent to Tapir's
+  `GetTypedPropertyValuesOfElements` or its own `GetPropertyValuesOfElements` for
+  the values the official API refused (an element sent to both counts once).
+  An Element ID or layer answered by `GetElementTable` is not a property read.
   This is the number to watch.
+- `table_reads`: present only when Tapir's `GetElementTable` was asked for
+  Element IDs or layer names (step 4 below): how many elements were sent to it.
+  An element it did not answer, and every element when the call failed, was
+  read as a property too and is counted in `property_reads`.
 - `skipped_not_available`: (element, property) pairs answered as `not_available`
   from the definition's availability, without a read.
 - `not_read`: present only when some (element, property) pairs could not be
@@ -167,7 +177,8 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
   (labels, dimensions, markers) or of sub-elements (stair treads, curtain wall
   panels) and does not support every definition. With
   Tapir 2.0.0 or newer, `find_elements` asks Tapir for exactly those values and
-  uses them. What stays unread, for example on an older Tapir, is listed here:
+  uses them (typed on 2.0.1 or newer, as text on 2.0.0 and for Guid-valued
+  properties). What stays unread, for example on an older Tapir, is listed here:
   one entry per reason, with the sorted property names and the number of
   (element, property) pairs (`cells`). A pair that was not read matches no
   operator, `not_available` included, so a count of 0 may only mean the value
@@ -190,23 +201,40 @@ Convert before calling: 3000 mm is `3`, 45° is `0.7854`. Booleans are `true` /
    each definition applies to, matched against each candidate's
    classifications. A pair the definition does not cover is answered
    `not_available` and is never sent to Archicad.
-4. **Property values**, for what is left, chunked and subject to the
+4. **Element ID and layer**, when Tapir has `GetElementTable` (2.2.0 or newer):
+   comparisons on `General_ElementID` and `ModelView_LayerName` are answered
+   from the table's `ElementID` and `Layer` field columns instead of step 5,
+   in the same chunks and under the same ceiling, paged with `offset` and
+   `nextOffset`. A value is a string, as the official read gives these two,
+   and an empty one has no usable value, as an empty Element ID has there.
+   The table's empty string does not tell an empty value from a property that
+   is not available, so a property that `is_user_undefined`,
+   `is_not_user_undefined`, `available` or `not_available` tests anywhere in
+   the query stays on the property read. So does the same property addressed
+   by its GUID, an element the table does not answer, and every element when
+   the call fails. No other property goes to the table.
+5. **Property values**, for what is left, chunked and subject to the
    [element ceiling](known-issues.md#the-element-ceiling-is-blast-radius-control-not-a-fix).
    Elements that can take different subsets of the requested properties are
    read in separate requests so no request asks for a pair the definition
    excludes.
-5. **Tapir's read**, on Tapir 2.0.0 or newer, for the pairs the official read
+6. **Tapir's read**, on Tapir 2.0.0 or newer, for the pairs the official read
    refused: 2D elements, sub-elements and definitions it does not support.
    Only those elements and properties are sent, in the same chunks and under
-   the same ceiling. What Tapir does not answer stays in `not_read`.
+   the same ceiling. On Tapir 2.0.1 or newer the typed command answers, so an
+   option set compares as its id like the official read; on 2.0.0, and for
+   Guid-valued properties, the text answer is parsed. A multi-choice value
+   compares as a list of option names in either read. What Tapir does not
+   answer stays in `not_read`.
 
-Steps 3 and 4 are aimed at the hypothesised crash trigger, a property read on an
-element the property does not apply to. Step 5 is not: it reads through
-Tapir's own C++ call, beside the official command where the crash was seen, and
-whether it shares the fault is not known. Every recorded crash was a
-user-defined property read, and the pre-check predicted availability correctly
-on every definition it was checked against. It is bounding, not proof: built-in
-properties have no such pre-check, and the ceiling remains the last line.
+Steps 3 and 5 are aimed at the hypothesised crash trigger, a property read on an
+element the property does not apply to. Steps 4 and 6 are not: they read
+through Tapir's own C++ calls, beside the official command where the crash was
+seen, and whether they share the fault is not known, so both stay under the
+ceiling. Every recorded crash was a user-defined property read, and the
+pre-check predicted availability correctly on every definition it was checked
+against. It is bounding, not proof: built-in properties have no such
+pre-check, and the ceiling remains the last line.
 
 Practical consequence: **name element types**. `{"comparisons": [...]}` with no
 types tests the whole plan; on a 60k-element project that is refused by the

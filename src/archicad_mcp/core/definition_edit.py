@@ -163,9 +163,6 @@ class ClassificationIndex:
             guids.append(guid)
         return guids
 
-    def system_of_guid(self, guid: str) -> ClassSystem | None:
-        return self.by_guid.get(guid)
-
     def label(self, guid: str) -> str:
         item = self.items.get(guid)
         return f"{item.system}/{item.code}" if item else guid

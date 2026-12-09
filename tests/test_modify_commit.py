@@ -8,9 +8,11 @@ success.
 import math
 
 import pytest
+from multiconn_archicad.errors import TapirCommandError
 
 from archicad_mcp.core.modify import Planned, modify_elements
 from archicad_mcp.core.modify_commit import setdetails_order
+from archicad_mcp.core.modify_fields import PICTURE_REPLACED
 from tests.fixtures.learned_parts import LEAVES, bed_record, door_record, store
 from tests.fixtures.modify_project import ModifyProject
 
@@ -24,6 +26,13 @@ WRITES = ("Modify", "SetDetails", "Move", "SetSuspend")
 
 def _commit(project, changes):
     return modify_elements(project.connect(), changes, dry_run=False)
+
+
+def _reason(out, guid):
+    for group in out.get("skipped", []):
+        if guid in group["guids"]:
+            return group["reason"]
+    raise AssertionError(f"{guid} not skipped: {out}")
 
 
 def test_commit_sends_setdetails_then_modify_and_reads_back():
@@ -215,11 +224,282 @@ def test_geometry_lists_are_unverified():
     assert out["modified"] == 1
 
 
+def test_a_hatch_polygon_is_sent_and_left_unverified():
+    project = ModifyProject()
+    square = [{"x": 0, "y": 0}, {"x": 2, "y": 0}, {"x": 2, "y": 2}, {"x": 0, "y": 2}]
+    out = _commit(project, [{"guid": "HATCH-1", "coordinates": square, "arcs": [], "holes": []}])
+    assert out["modified"] == 1
+    assert {"coordinates", "arcs"} <= set(out["unverified"])
+    assert project.elements["HATCH-1"]["details"]["coordinates"] == square
+
+
+def test_each_2d_command_reads_back():
+    project = ModifyProject()
+    out = _commit(project, [{"guid": "HATCH-1", "fillPenIndex": 5},
+                            {"guid": "POLYLINE-1", "linePenIndex": 3},
+                            {"guid": "ANGLE-1", "smallArc": True},
+                            {"guid": "RADIAL-1", "prefix": "R="}])
+    assert out == {"dry_run": False, "requested": 4, "modified": 4}
+    assert {"ModifyHatches", "ModifyPolylines", "ModifyAngleDimensions",
+            "ModifyRadialDimensions"} <= set(project.command_names())
+
+
+def test_a_panel_class_is_sent_as_panel_id_and_read_back():
+    project = ModifyProject()
+    out = _commit(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert project.sent("ModifyCurtainWallPanels") == [
+        {"panelsWithDetails": [{"panelId": {"guid": "PANEL-1"}, "classIndex": 2}]}]
+    assert out == {"dry_run": False, "requested": 1, "modified": 1}
+    assert project.elements["PANEL-1"]["details"]["classIndex"] == 2
+
+
+def test_a_panel_class_archicad_refused_is_reported():
+    project = ModifyProject()
+    project.fail = {("ModifyCurtainWallPanels", "PANEL-1"): {"code": 1, "message": "no"}}
+    out = _commit(project, [{"guid": "PANEL-1", "classIndex": 2}])
+    assert out["modified"] == 0
+    assert out["failed"] == [{"code": 1, "message": "no", "count": 1, "sample": [
+        {"guid": "PANEL-1", "command": "ModifyCurtainWallPanels"}]}]
+    assert project.elements["PANEL-1"]["details"]["classIndex"] == 1
+
+
+# ---------- curtain wall classes (ModifyCurtainWallClasses, Tapir 2.2.0) ----------
+
+def test_curtain_wall_classes_are_sent_by_index_and_read_back():
+    project = ModifyProject(version="2.2.0")
+    white = project.attribute_guid("Surface", "Paint - White")
+    out = _commit(project, [{"guid": "CW-1", "layer": "Finish - Floor",
+                             "frameClasses": [{"className": "Transom 50",
+                                               "frameContour": {"b1": 0.12}}],
+                             "panelClasses": [{"classIndex": 2, "thickness": 0.06,
+                                               "edgeSurfaceId": "Paint - White"}]}])
+    assert project.sent("ModifyCurtainWallClasses") == [{"curtainWallsWithClasses": [{
+        "elementId": {"guid": "CW-1"},
+        "frameClasses": [{"classIndex": 5, "frameContour": {"b1": 0.12}}],
+        "panelClasses": [{"classIndex": 2, "thickness": 0.06, "edgeSurfaceId": {"guid": white}}],
+    }]}]
+    names = project.command_names()
+    assert names.index("SetDetailsOfElements") < names.index("ModifyCurtainWallClasses")
+    assert out["modified"] == 1
+    assert not {"failed", "not_applied", "partly_applied", "unverified"} & set(out)
+    details = project.elements["CW-1"]["details"]
+    assert details["frameClasses"][1]["frameContour"] == {"a1": 0.025, "a2": 0.025,
+                                                          "b1": 0.12, "b2": 0.05}
+    assert details["panelClasses"][1]["edgeSurfaceId"] == {"guid": white}
+
+
+def test_a_class_archicad_did_not_keep_is_not_applied():
+    project = ModifyProject(version="2.2.0")
+    project.unkept_classes = {("CW-1", "panelClasses", 1)}
+    out = _commit(project, [{"guid": "CW-1",
+                             "frameClasses": [{"classIndex": 4, "frameContour": {"a1": 0.035}}],
+                             "panelClasses": [{"classIndex": 1, "thickness": 0.03},
+                                              {"classIndex": 2, "thickness": 0.06}]}])
+    assert out["modified"] == 0
+    assert out["not_applied"] == [{"field": "panelClasses", "count": 1, "sample": [{
+        "guid": "CW-1",
+        "sent": {"1 (Glass)": {"thickness": 0.03}, "2 (Spandrel)": {"thickness": 0.06}},
+        "read": {"1 (Glass)": {"thickness": 0.024}, "2 (Spandrel)": {"thickness": 0.06}}}]}]
+    assert out["partly_applied"] == {"count": 1, "guids": ["CW-1"]}
+
+
+def test_a_class_change_archicad_refused_is_reported():
+    project = ModifyProject(version="2.2.0")
+    project.fail = {("ModifyCurtainWallClasses", "CW-1"): {
+        "code": 1, "message": "Archicad did not keep the thickness of panel class 1"}}
+    out = _commit(project, [{"guid": "CW-1",
+                             "panelClasses": [{"classIndex": 1, "thickness": 0.03}]}])
+    assert out["modified"] == 0 and "not_applied" not in out
+    assert out["failed"] == [{
+        "code": 1, "message": "Archicad did not keep the thickness of panel class 1",
+        "count": 1, "sample": [{"guid": "CW-1", "command": "ModifyCurtainWallClasses"}]}]
+
+
 def test_commit_with_everything_skipped_sends_nothing():
     project = ModifyProject()
     out = _commit(project, [{"guid": "NOPE", "layer": "Finish - Floor"}])
     assert out["modified"] == 0 and out["skipped"][0]["guids"] == ["NOPE"]
     assert not [n for n in project.command_names() if n.startswith(WRITES)]
+
+
+# ---------- pictures: replaced by a new picture, only with replace_pictures ----------
+
+def _replace(project, changes):
+    return modify_elements(project.connect(), changes, dry_run=False, replace_pictures=True)
+
+
+def test_a_picture_is_not_replaced_without_the_opt_in():
+    project = ModifyProject()
+    out = _commit(project, [{"guid": "PICTURE-1", "width": 2.0},
+                            {"guid": SLAB_B, "thickness": 0.25}])
+    assert "ModifyPictures" not in project.command_names()
+    assert out["modified"] == 1 and "Pass replace_pictures=true" in _reason(out, "PICTURE-1")
+    assert _reason(out, "PICTURE-1") == (
+        "not sent: it " + PICTURE_REPLACED + ". Pass replace_pictures=true to replace it")
+    # The skip says it, so the dry run's warning is not repeated.
+    assert "warnings" not in out and "replaced" not in out
+    assert project.elements["PICTURE-1"]["details"]["width"] == 1
+    assert project.elements[SLAB_B]["details"]["thickness"] == 0.25
+
+
+def test_a_picture_alone_without_the_opt_in_sends_nothing():
+    project = ModifyProject()
+    project.groups = {"PICTURE-1": "GROUP-1"}
+    out = _commit(project, [{"guid": "PICTURE-1", "width": 2.0}])
+    assert out["modified"] == 0 and out["skipped"][0]["guids"] == ["PICTURE-1"]
+    assert not [n for n in project.command_names() if n.startswith(WRITES)]
+    assert not project.sent("GetElementsOfGroups")
+
+
+def test_a_replaced_picture_is_read_back_under_its_new_guid():
+    project = ModifyProject()
+    out = _replace(project, [{"guid": "PICTURE-1", "width": 2.0}])
+    assert project.sent("ModifyPictures") == [
+        {"picturesWithDetails": [{"elementId": {"guid": "PICTURE-1"}, "width": 2.0}]}]
+    assert out["modified"] == 1
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+    assert "failed" not in out and "not_applied" not in out
+    read = project.sent("GetDetailsOfElements")[-1]["elements"]
+    assert read == [{"elementId": {"guid": "PICTURE-1-NEW"}}]
+    [warning] = out["warnings"]
+    assert warning["warning"] == (
+        PICTURE_REPLACED + "; replace_pictures=true is given, so the commit replaces it")
+
+
+def test_an_unchanged_picture_is_skipped_not_replaced():
+    project = ModifyProject()
+    width = project.elements["PICTURE-1"]["details"]["width"]
+    out = _replace(project, [{"guid": "PICTURE-1", "width": width}])
+    assert _reason(out, "PICTURE-1") == (
+        "nothing to change: every field already has this value, and ModifyPictures would "
+        "replace the picture anyway")
+    assert out["modified"] == 0 and "replaced" not in out and "warnings" not in out
+    assert not [n for n in project.command_names() if n.startswith(WRITES)]
+    assert "PICTURE-1" in project.elements
+
+
+@pytest.mark.parametrize("when, said", [
+    ("raise_after", "the picture no longer reads under its GUID: Archicad may have replaced "
+                    "it under a new GUID it did not report; find it before retrying"),
+    ("raise_on", "the read shows it did not land"),
+])
+def test_a_picture_change_that_stopped_says_what_the_read_found(when, said):
+    project = ModifyProject()
+    setattr(project, when, {"ModifyPictures"})
+    out = _replace(project, [{"guid": "PICTURE-1", "width": 2.0}])
+    assert out["modified"] == 0 and "replaced" not in out
+    assert out["not_sent"] == [{
+        "reason": "ModifyPictures stopped before Archicad answered (ModifyPictures timed "
+                  "out), and " + said, "count": 1, "guids": ["PICTURE-1"]}]
+
+
+def test_a_replaced_picture_is_judged_by_what_its_new_guid_reads():
+    project = ModifyProject()
+    project._WRITE_KEYS = {("ModifyPictures", "width"): "elsewhere"}
+    out = _replace(project, [{"guid": "PICTURE-1", "width": 2.0}])
+    assert out["modified"] == 0
+    assert out["not_applied"] == [{"field": "width", "count": 1, "sample": [
+        {"guid": "PICTURE-1", "sent": 2.0, "read": 1}]}]
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+
+
+def test_a_failed_picture_is_not_listed_as_replaced():          # Review Focus 1
+    project = ModifyProject()
+    project.fail = {("ModifyPictures", "PICTURE-2"): {"code": 1, "message": "no"}}
+    out = _replace(project, [{"guid": "PICTURE-1", "width": 2.0},
+                             {"guid": "PICTURE-2", "width": 2.0}])
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+    assert out["modified"] == 1
+    assert out["failed"] == [{"code": 1, "message": "no", "count": 1, "sample": [
+        {"guid": "PICTURE-2", "command": "ModifyPictures"}]}]
+    assert project.elements["PICTURE-2"]["details"]["width"] == 1
+    assert "PICTURE-1" not in project.elements
+
+
+def test_a_picture_archicad_did_not_answer_for_is_a_failure():
+    project = ModifyProject()
+    conn = project.connect()
+    project.core.tapir_responses["ModifyPictures"] = lambda p: {"elements": [
+        {"elementId": {"guid": "PICTURE-1-NEW"}}]}
+    out = modify_elements(conn, [{"guid": "PICTURE-1", "width": 2.0},
+                                 {"guid": "PICTURE-2", "width": 2.0}],
+                          dry_run=False, replace_pictures=True)
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+    assert out["failed"] == [{"code": None, "message": "Archicad returned no result for it",
+                              "count": 1, "sample": [
+                                  {"guid": "PICTURE-2", "command": "ModifyPictures"}]}]
+
+
+def test_a_picture_answered_with_a_malformed_element_id_is_a_failure():
+    project = ModifyProject()
+    conn = project.connect()
+    project.core.tapir_responses["ModifyPictures"] = lambda p: {"elements": [
+        {"elementId": "PICTURE-1-NEW"}]}
+    out = modify_elements(conn, [{"guid": "PICTURE-1", "width": 2.0}],
+                          dry_run=False, replace_pictures=True)
+    assert "replaced" not in out
+    assert out["failed"] == [{"code": None, "message": "Archicad returned no result for it",
+                              "count": 1, "sample": [
+                                  {"guid": "PICTURE-1", "command": "ModifyPictures"}]}]
+
+
+def test_a_picture_answered_under_its_own_guid_is_not_listed_as_replaced():
+    project = ModifyProject()
+    conn = project.connect()
+
+    def in_place(p):
+        for item in p["picturesWithDetails"]:
+            project.elements[item["elementId"]["guid"]]["details"]["width"] = item["width"]
+        return {"elements": [{"elementId": {"guid": item["elementId"]["guid"].lower()}}
+                             for item in p["picturesWithDetails"]]}
+    project.core.tapir_responses["ModifyPictures"] = in_place
+    out = modify_elements(conn, [{"guid": "PICTURE-1", "width": 2.0}],
+                          dry_run=False, replace_pictures=True)
+    assert out["modified"] == 1 and "replaced" not in out
+
+
+def test_a_lower_case_picture_guid_reads_back_its_replacement(): # Review Focus 5
+    project = ModifyProject()
+    out = _replace(project, [{"guid": "picture-1", "width": 2.0}])
+    assert out["modified"] == 1
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+
+
+def test_replaced_pictures_are_listed_in_sending_order_and_never_capped():
+    project = ModifyProject()
+    guids = [f"PICTURE-{n:02}" for n in range(60, 0, -1)]      # more than REPORT_CAP
+    for guid in guids:
+        project.elements[guid] = {**project.elements["PICTURE-1"], "details": dict(
+            project.elements["PICTURE-1"]["details"])}
+    out = _replace(project, [{"guid": g, "width": 2.0} for g in guids])
+    assert out["replaced"] == [{"guid": g, "new_guid": f"{g}-NEW"} for g in guids]
+    assert out["modified"] == 60
+
+
+def test_a_picture_beside_other_changes_is_replaced_with_them():
+    project = ModifyProject()
+    out = _replace(project, [{"guid": SLAB_B, "layer": "Finish - Floor", "thickness": 0.25},
+                             {"guid": "PICTURE-1", "angle": 0.5}])
+    assert out["modified"] == 2
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
+    assert project.elements["PICTURE-1-NEW"]["details"]["angle"] == 0.5
+
+
+def test_a_readback_that_fails_still_names_the_replaced_pictures():
+    project = ModifyProject()
+    conn = project.connect()
+    read = project.core.tapir_responses["GetDetailsOfElements"]
+
+    def read_until_replaced(p):
+        if "PICTURE-1" not in project.elements:
+            raise TapirCommandError(message="Invalid program status (ongoing user input)",
+                                    code=4001)
+        return read(p)
+    project.core.tapir_responses["GetDetailsOfElements"] = read_until_replaced
+    out = modify_elements(conn, [{"guid": "PICTURE-1", "width": 2.0}],
+                          dry_run=False, replace_pictures=True)
+    assert out["unconfirmed"]["guids"] == ["PICTURE-1"]
+    assert out["replaced"] == [{"guid": "PICTURE-1", "new_guid": "PICTURE-1-NEW"}]
 
 
 # ---------- placement: the fields it works out, and the leaves written after ----------

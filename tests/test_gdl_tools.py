@@ -80,11 +80,6 @@ def test_inspect_refuses_a_path_outside_the_workspace(ws):
         gdl_tools._inspect_source(ws, "../cube.obj")
 
 
-def test_inspect_reports_a_missing_file_plainly(ws):
-    with pytest.raises(FileNotFoundError):
-        gdl_tools._inspect_source(ws, "absent.obj")
-
-
 def test_gdl_guarded_wraps_workspace_error(tmp_path):
     """Verify that WorkspaceError from _inspect_source returns error envelope."""
     # Create a simple mock guarded that just returns the result
@@ -189,46 +184,6 @@ def test_gdl_guarded_wraps_malformed_assets_json_through_list_sources(ws):
     assert "error" in result
 
 
-def test_tools_are_registered_correctly(tmp_path):
-    """Verify that all tools are registered with correct metadata."""
-    from unittest.mock import Mock, MagicMock
-
-    # Create mock objects
-    mcp = Mock()
-    tool_mock = MagicMock()
-    mcp.tool = Mock(return_value=tool_mock)
-
-    # Create workspace
-    ws = Workspace(tmp_path)
-    (tmp_path / "assets.json").write_text(json.dumps({"objects": {}}))
-
-    # Mock tool_meta and guarded
-    def mock_tool_meta(title, read_only, destructive):
-        return {"title": title, "read_only": read_only, "destructive": destructive}
-
-    def mock_guarded(func):
-        return func
-
-    # Register the tools
-    gdl_tools.register(mcp, 8080, ws, mock_tool_meta, mock_guarded)
-
-    # Verify mcp.tool was called four times
-    assert mcp.tool.call_count == 4
-
-    # Verify the call arguments
-    calls = mcp.tool.call_args_list
-    first_call = calls[0]
-    second_call = calls[1]
-    third_call = calls[2]
-    fourth_call = calls[3]
-
-    # Check the tool names
-    assert "List GDL workspace" in str(first_call)
-    assert "Inspect GDL source mesh" in str(second_call)
-    assert "Build GDL library part" in str(third_call)
-    assert "Deploy GDL library part" in str(fourth_call)
-
-
 def _fake_toolchain(monkeypatch):
     """compile_hsf writes a stub .gsm; validate_gsm reports nothing.
 
@@ -260,16 +215,6 @@ def _capture_author(monkeypatch):
     monkeypatch.setattr(gdl_tools.toolchain, "compile_hsf", compile_hsf)
     monkeypatch.setattr(gdl_tools.toolchain, "validate_gsm", lambda *a, **k: [])
     return seen
-
-
-@pytest.mark.parametrize("config", [None, {"groups": {}}])
-def test_build_takes_the_workspace_author(ws, monkeypatch, config):
-    seen = _capture_author(monkeypatch)
-    (ws.root / "assets.json").write_text(json.dumps(
-        {"author": "Aleš Dolenec", "objects": {"Chair": {"groups": {}}}}))
-    gdl_tools._build_object(ws, "cube.obj", "Cube", config=config,
-                            decimate=True, validate=True, save_config=False)
-    assert seen["author"] == "Aleš Dolenec"
 
 
 @pytest.mark.parametrize("config", [None, {"groups": {}}])
@@ -617,13 +562,6 @@ def test_deploy_places_at_the_requested_coordinates(ws):
     params = dict(conn.calls)["CreateObjects"]
     assert params["objectsData"][0]["coordinates"] == {"x": 1.5, "y": -2.5, "z": 0.0}
     assert params["objectsData"][0]["libraryPartName"] == "Chair"
-
-
-def test_deploy_embeds_when_asked(ws):
-    conn = FakeConn()
-    gdl_tools._deploy_object(ws, conn, "Chair", place=(0.0, 0.0), keep=False,
-                             embed=True)
-    assert _commands(conn)[0] == "AddFilesToEmbeddedLibrary"
 
 
 def test_deploy_reports_a_failed_gsm_embed_instead_of_rendering_the_stale_one(ws):

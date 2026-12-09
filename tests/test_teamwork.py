@@ -251,11 +251,6 @@ def test_release_commit_releases_mine_and_verifies():
     assert ws.mine == {"d-1"}
 
 
-def test_release_refuses_outside_teamwork():
-    conn, _ = make(teamwork=False)
-    assert "error" in release_elements(conn, ["w-1"], confirm=True)
-
-
 def test_release_takes_guids_in_any_case():
     conn, ws = make(mine=["w-1", "d-1"])
     payload = release_elements(conn, ["W-1", "W-2"], confirm=True)

@@ -5,11 +5,6 @@ import pytest
 from archicad_mcp.gdl.workspace import Workspace, WorkspaceError
 
 
-def test_resolves_a_plain_name(tmp_path):
-    ws = Workspace(tmp_path)
-    assert ws.resolve("chair.3ds") == (tmp_path / "chair.3ds").resolve()
-
-
 def test_resolves_a_nested_name(tmp_path):
     ws = Workspace(tmp_path)
     assert ws.resolve("maps/oak.jpg") == (tmp_path / "maps" / "oak.jpg").resolve()

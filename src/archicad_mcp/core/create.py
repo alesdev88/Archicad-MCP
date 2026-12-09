@@ -23,6 +23,7 @@ from archicad_mcp.core.editability import active_window, refusals
 from archicad_mcp.core.part_placement import write_leaf_state
 from archicad_mcp.core.part_records import PartRecords
 from archicad_mcp.core.favorites_commit import ELEMENT_ID
+from archicad_mcp.core.modify_fields import ELEMENT_ID_TAPIR
 from archicad_mcp.extract import (
     PropertyFetchTooWideError,
     _fetch_types,
@@ -170,6 +171,15 @@ _SKYLIGHT_NOTES = (
     "Tapir's own description says surface placement is left to Archicad and has not been "
     "verified for this command: look at the skylight on its roof after creating it.",)
 _MARKER_NOTES = ("Placed in the active window: a floor plan, section or elevation.",)
+_PICTURE_NOTES = (
+    "Give the image as path or as imageData (the file as base64 text), not both. Archicad "
+    "opens path itself, so it is a path on the computer Archicad runs on; the image is "
+    "copied into the project.",)
+_CHANGE_MARKER_NOTES = (
+    "Placed in the active window's database. changeId names an existing Change "
+    "(GetRevisionChanges lists them), or a new one with createChange true and "
+    "changeDescription. A Change made with createChange stays in the project after its "
+    "marker is deleted.",)
 
 # How far a created stair may reach past its baseline and flights before it is
 # reported: the straight stair of 23.10.2026 reached 0.14 m past its baseline's end.
@@ -271,6 +281,18 @@ CREATE_TYPES: dict[str, CreateType] = {
                                            hosts=("wallId",), host_types=_WALL),
     "section_dimension": CreateType("CreateAssociativeDimensionsOnSection",
                                     "dimensionsData", window=None),
+    # Tapir 2.0.1. An angle dimension is static, measuring two lines given by points.
+    "angle_dimension": CreateType("CreateAngleDimensions", "angleDimensionsData",
+                                  window=None, favorite_type="AngleDimension"),
+    "radial_dimension": CreateType("CreateRadialDimensions", "radialDimensionsData",
+                                   window=None, favorite_type="RadialDimension",
+                                   hosts=("elementId",),
+                                   host_types=frozenset({"Arc", "Circle", "Wall"})),
+    # Images and revision clouds, Tapir 2.0.1
+    "picture": CreateType("CreatePictures", "picturesData", window=None,
+                          notes=_PICTURE_NOTES),
+    "change_marker": CreateType("CreateChangeMarkers", "changeMarkersData", window=None,
+                                notes=_CHANGE_MARKER_NOTES),
     # On a layout
     "drawing": CreateType("CreateDrawings", "drawingsData", window=LAYOUT),
 }
@@ -754,7 +776,6 @@ def _shared_id_warnings(conn: ArchicadConnection, name: str,
 
 # The Create* commands whose items take the Element ID as `id` from Tapir 1.7.3
 # (#906, CreateElementsCommandBase); doors, windows, openings, roofs and morphs do not.
-ELEMENT_ID_TAPIR = (1, 7, 3)
 ELEMENT_ID_COMMANDS = frozenset({
     "CreateArcs", "CreateBeams", "CreateCircles", "CreateColumns", "CreateCurtainWalls",
     "CreateHatches", "CreateHotspots", "CreateLabels", "CreateLamps", "CreateLevelDimensions",
@@ -814,6 +835,9 @@ def _host_skips(conn: ArchicadConnection, name: str, spec: CreateType,
 
 # The newest Tapir whose Create* commands take no databaseId.
 NO_DATABASE_TAPIR = (1, 8, 0)
+# Create commands that took databaseId later than the release after 1.8.0, and the
+# Tapir they first took it in: an older one refuses the whole call.
+DATABASE_SINCE: dict[str, tuple[int, int, int]] = {"CreateLevelDimensions": (2, 1, 0)}
 
 
 def _database_field(spec: CreateType) -> dict | None:
@@ -833,6 +857,11 @@ def _database_refusal(conn: ArchicadConnection, name: str, spec: CreateType,
     if version is None or _key(version) <= NO_DATABASE_TAPIR:
         return (f"database needs a Tapir newer than 1.8.0, and this Archicad has "
                 f"{version or 'a Tapir of unknown version'}. Nothing was sent.")
+    since = DATABASE_SINCE.get(spec.command)
+    if since is not None and _key(version) < since:
+        wanted = ".".join(str(n) for n in since)
+        return (f"'{name}' elements go into another database from Tapir {wanted}, and this "
+                f"Archicad has {version}. Nothing was sent. install_tapir updates it.")
     error = next(jsonschema.validators.validator_for(field)(field).iter_errors(database), None)
     if error is not None:
         return (f"database must be a database's id, {{\"guid\": \"...\"}}: {error.message}. "

@@ -15,8 +15,31 @@ The ones a caller cannot see from the schemas:
 * Some partial objects are rebuilt from scratch (wall visibility, the fill
   orientations), others are refused unless complete (object coordinates and
   dimensions), so the tool completes them from the current read.
+* ModifyHatches and ModifyPolylines replace the polygon as a whole: `arcs` (and a
+  hatch's `holes`) are refused unless `coordinates` is sent too, and a hatch's
+  outline is the open one (a last point repeating the first is dropped)
+  (Tapir 2.0.2, archicad-addon/Sources/ElementCreationCommands.cpp, ModifyOneHatch,
+  ModifyOnePolyline).
+* Tapir reads those polygons back itself (a hatch by its bounding box, a polyline
+  point by point) and answers failure when Archicad kept another, so a success
+  there is checked already (same file); the readback here leaves them uncompared.
+* ModifyAngleDimensions and ModifyRadialDimensions change settings only, never the
+  geometry (the measured lines or arc); ModifyRadialDimensions refuses customText
+  with textContent Measured (ExtendedElementCommands.cpp,
+  ApplyRadialDimensionSettings).
 * ModifyMorphs rotationDegreesZ mixes the x and z rows of the transformation,
   which turns the morph about Y and around the project origin.
+* ModifyPictures cannot change a picture in place: every call replaces it by a new
+  picture with a new GUID, even when the value sent is the current one, and answers
+  `elements` (the new elementId or an error per item) instead of executionResults.
+  The old GUID no longer reads; layer and draw order survive; SetDetailsOfElements
+  refuses a picture (live on MCP-Test, 01.12.2026, Tapir 2.0.2).
+* ModifyCurtainWallClasses (Tapir 2.2.0) changes a curtain wall's class defaults, not
+  the curtain wall: each frame and panel of a changed class takes the new values, except
+  those customized apart from their class. Its classes are the custom frame classes
+  (4 and up) and the panel classes (1 and up) GetDetailsOfElements lists for the curtain
+  wall, picked by classIndex or className; Tapir reads the change back itself and
+  answers failure when Archicad did not keep it (its bundled definition says so).
 """
 from __future__ import annotations
 
@@ -37,6 +60,12 @@ TYPE_COMMANDS: dict[str, str] = {
     "Stair": "ModifyStairs", "Railing": "ModifyRailings",
     "CutPlane": "ModifySections", "Elevation": "ModifySections",
     "Detail": "ModifyDetailMarkers", "Worksheet": "ModifyDetailMarkers",
+    # Tapir 2.0.2.
+    "Hatch": "ModifyHatches", "PolyLine": "ModifyPolylines",
+    "AngleDimension": "ModifyAngleDimensions", "RadialDimension": "ModifyRadialDimensions",
+    "CurtainWallPanel": "ModifyCurtainWallPanels", "Picture": "ModifyPictures",
+    # Tapir 2.2.0: a curtain wall's frame and panel classes, nothing else of its own.
+    "CurtainWall": "ModifyCurtainWallClasses",
 }
 
 LIST_KEYS: dict[str, str] = {
@@ -49,6 +78,30 @@ LIST_KEYS: dict[str, str] = {
     "ModifyLabels": "labelsWithDetails",
     "ModifyStairs": "stairsWithDetails", "ModifyRailings": "railingsWithDetails",
     "ModifySections": "sectionsWithDetails", "ModifyDetailMarkers": "detailMarkersWithDetails",
+    "ModifyHatches": "hatchesWithDetails", "ModifyPolylines": "polylinesWithDetails",
+    "ModifyAngleDimensions": "angleDimensionsWithDetails",
+    "ModifyRadialDimensions": "radialDimensionsWithDetails",
+    "ModifyCurtainWallPanels": "panelsWithDetails", "ModifyPictures": "picturesWithDetails",
+    "ModifyCurtainWallClasses": "curtainWallsWithClasses",
+}
+
+# The key a command's item names its element by, where it is not elementId.
+ID_KEYS: dict[str, str] = {"ModifyCurtainWallPanels": "panelId"}
+
+# Commands that answer `elements` (an elementId or an error per item), not executionResults.
+ELEMENT_ANSWERS = frozenset({"ModifyPictures"})
+
+# What happens to a picture ModifyPictures is sent for, for the dry run and the commit.
+PICTURE_REPLACED = ("is replaced by a new picture with a new GUID, because Archicad cannot "
+                    "change a picture in place: its labels, dimensions, properties and "
+                    "classifications are lost")
+
+# Types whose story, layer, draw order and Element ID this tool refuses, and why.
+NO_COMMON_FIELDS: dict[str, str] = {
+    "CurtainWallPanel": ("a curtain wall panel belongs to its curtain wall: its story, layer, "
+                         "draw order and ID are the curtain wall's"),
+    "Picture": ("Archicad cannot change a picture in place, so its story, layer, draw order "
+                "and ID cannot be set (SetDetailsOfElements refuses a picture)"),
 }
 
 # This tool's name -> the field Tapir takes. `id` is the Element ID on every element here
@@ -66,6 +119,34 @@ DIMENSIONS_FIXED_IN = (1, 6, 0)
 # ones not sent (holes included). #1144: rotationDegreesZ turns a morph about the
 # vertical axis through its own origin.
 MESH_PARTS_FIXED_IN = MORPH_ROTATION_FIXED_IN = (1, 7, 3)
+
+# Fields a command took only from a later Tapir than the command itself. An older Tapir
+# checks the item against its own schema and refuses the element's whole change.
+FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
+    ("ModifyBeams", "begCut"): (2, 1, 0),
+    ("ModifyBeams", "endCut"): (2, 1, 0),
+    ("ModifySections", "mainCoordinates"): (2, 1, 0),
+    ("ModifyColumns", "begCut"): (2, 2, 0),
+    ("ModifyColumns", "endCut"): (2, 2, 0),
+    ("ModifyWalls", "polygonOutline"): (2, 2, 0),
+    ("ModifyWalls", "polygonArcs"): (2, 2, 0),
+}
+# Commands sent only from the Tapir release that brought them. A build of Tapir's main
+# before it may register the command with another schema, so the version is checked as
+# well as the registration.
+COMMAND_SINCE: dict[str, tuple[int, int, int]] = {"ModifyCurtainWallClasses": (2, 2, 0)}
+# Values a field took only from a later Tapir than the field: an older one's enum
+# refuses them, and with them the element's whole change.
+VALUE_SINCE: dict[tuple[str, str, str], tuple[int, int, int]] = {
+    ("ModifyWalls", "geometryType", "Polygonal"): (2, 2, 0),
+}
+# End cuts Archicad does not keep unless the element is slanted. Live 07.12.2026 (AC 29,
+# Tapir 2.2.0, MCP-Test): it made the cut the other plane, the custom cut the element had
+# was lost, and Tapir answered failure all the same. A create of these fails cleanly.
+_CUT_NEEDS_SLANT: dict[str, tuple[str, str, str]] = {
+    "ModifyColumns": ("Vertical", "an upright column", "Horizontal"),
+    "ModifyBeams": ("Horizontal", "a level beam", "Vertical"),
+}
 
 COMMON_FIELDS = frozenset({"story", "layer", "draw_order", "keep_elevation", "id"})
 # Tapir #906: SetDetailsOfElements writes the Element ID.
@@ -89,6 +170,9 @@ ATTRIBUTE_FIELDS: dict[str, str] = {
     "profileId": "Profile", "surfaceId": "Surface", "lineTypeId": "Line",
     "cutLineType": "Line", "uncutLineType": "Line", "overheadLineType": "Line",
     "sectionFillId": "Fill", "coverFillType": "Fill",
+    "contourLineTypeId": "Line", "fillId": "Fill",
+    # A curtain wall panel class's surfaces (ModifyCurtainWallClasses panelClasses).
+    "outerSurfaceId": "Surface", "innerSurfaceId": "Surface", "edgeSurfaceId": "Surface",
 }
 # Fields that hold an attribute index rather than an AttributeId.
 INDEX_ATTRIBUTE_FIELDS: dict[str, str] = {"lineTypeIndex": "Line"}
@@ -114,7 +198,16 @@ RELATIVE_Z_FIELDS: dict[str, frozenset[str]] = {
     "ModifyColumns": frozenset({"bottomOffset"}), "ModifyRailings": frozenset({"bottomOffset"}),
 }
 
-_NOT_SETTABLE = frozenset({"elementId", "floorIndex"})
+_NOT_SETTABLE = frozenset({"elementId", "panelId", "floorIndex"})
+
+CURTAIN_WALL_CLASSES = "ModifyCurtainWallClasses"
+# The class lists it takes, with the word for their classes, and the fields of a class
+# item that pick its class rather than change it.
+CLASS_LISTS: dict[str, str] = {"frameClasses": "frame", "panelClasses": "panel"}
+_CLASS_PICKS = frozenset({"classIndex", "className"})
+_CURTAIN_WALL_OTHER = ("modify_elements changes a curtain wall's frameClasses and panelClasses "
+                       "only; send its other settings with execute_write_api_command "
+                       "(ModifyCurtainWalls)")
 
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
@@ -133,12 +226,18 @@ _REFUSED: dict[tuple[str, str], str] = {
 # Fields Tapir ignores unless the outline is sent with them.
 _NEEDS_OUTLINE: dict[tuple[str, str], str] = {
     ("ModifySlabs", "polygonArcs"): "polygonOutline",
+    ("ModifyWalls", "polygonArcs"): "polygonOutline",
     ("ModifyRoofs", "polygonArcs"): "polygonOutline",
     ("ModifyRoofs", "holes"): "polygonOutline",
     ("ModifyMeshes", "polygonArcs"): "polygonCoordinates",
     ("ModifyMeshes", "holes"): "polygonCoordinates",
     ("ModifyDetailMarkers", "polygonArcs"): "clipPolygon",
+    ("ModifyHatches", "arcs"): "coordinates",
+    ("ModifyHatches", "holes"): "coordinates",
+    ("ModifyPolylines", "arcs"): "coordinates",
 }
+# Of those, the ones Tapir refuses rather than ignores (live 07.12.2026, Tapir 2.2.0).
+_REFUSED_WITHOUT_OUTLINE = frozenset({("ModifyWalls", "polygonArcs")})
 _POSITIVE_ONLY: dict[str, frozenset[str]] = {
     "ModifyMeshes": frozenset({"contourPen", "levelPen", "lineTypeIndex"}),
 }
@@ -163,6 +262,9 @@ _NO_READ = frozenset({
     # of these, nor its locks.
     ("ModifyStairs", "treads"), ("ModifyStairs", "risers"), ("ModifyStairs", "structures"),
     ("ModifyStairs", "treadDepthLocked"), ("ModifyStairs", "totalHeightLocked"),
+    # The details give lineTypeId only, and ModifyRadialDimensions' customText is not in
+    # RadialDimensionDetails (its textContent shows it).
+    ("ModifyPolylines", "lineTypeIndex"), ("ModifyRadialDimensions", "customText"),
 })
 
 # Partial values completed from the current read, and the key they come from.
@@ -190,6 +292,13 @@ _LIST_FIELDS = frozenset({"polygonOutline", "polygonArcs", "polygonCoordinates",
                           "holes", "sublines", "body", "levels", "runs",
                           "textureProjectionCoords", "clipPolygon"})
 
+# Polygon lists a readback leaves out, per command: `coordinates` is a point list on a
+# hatch or polyline but a point on an object, so the name alone cannot say.
+_POLYGON_FIELDS: frozenset[tuple[str, str]] = frozenset({
+    ("ModifyHatches", "coordinates"), ("ModifyHatches", "arcs"), ("ModifyHatches", "holes"),
+    ("ModifyPolylines", "coordinates"), ("ModifyPolylines", "arcs"),
+})
+
 # Style fields that make ModifyTexts / ModifyLabels rebuild the content.
 _RUN_STYLE = frozenset({"penIndex", "fontIndex", "bold", "italic", "underline",
                         "height", "effectStrikeout", "effectSuperscript",
@@ -215,22 +324,35 @@ def _item_schema(command: str) -> dict:
     if command == "ModifyMeshes":
         item = item["properties"]["meshData"]
     item = copy.deepcopy(item)
-    item.get("properties", {}).pop("elementId", None)
+    id_key = ID_KEYS.get(command, "elementId")
+    item.get("properties", {}).pop(id_key, None)
     if "required" in item:
-        item["required"] = [r for r in item["required"] if r != "elementId"]
+        item["required"] = [r for r in item["required"] if r != id_key]
     for alias, wire in _ALIASES.get(command, {}).items():
         item["properties"][alias] = item["properties"].pop(wire)
     return item
 
 
 def item_schema(command: str) -> dict:
-    """The schema of one element's fields, without elementId; for ModifyMeshes
+    """The schema of one element's fields, without elementId (panelId); for ModifyMeshes
     the meshData schema, so flat fields validate the same way for every command."""
     return copy.deepcopy(_item_schema(command))
 
 
 def allowed_fields(command: str) -> frozenset[str]:
     return frozenset(_item_schema(command).get("properties", {})) - _NOT_SETTABLE
+
+
+def class_fields(field: str) -> frozenset[str]:
+    """The fields a class item of a curtain wall's `field` (frameClasses, panelClasses)
+    changes, without the classIndex and className that pick its class."""
+    item = _item_schema(CURTAIN_WALL_CLASSES)["properties"][field]["items"]
+    return frozenset(item["properties"]) - _CLASS_PICKS
+
+
+def class_label(item: dict) -> str:
+    """A curtain wall class as the reports name it: its index and name, "4 (Mullion 60)"."""
+    return f"{item.get('classIndex')} ({item.get('className')})"
 
 
 def wire_item(command: str, item: dict) -> dict:
@@ -271,10 +393,39 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     `entry` its GetDetailsOfElements item, `tapir` the installed version.
     """
     details = entry.get("details") or {}
-    if field == "elementId":
-        return "the element is addressed by 'guid'; leave elementId out"
+    if field == "elementId" or field == ID_KEYS.get(command):
+        return f"the element is addressed by 'guid'; leave {field} out"
+    if command == CURTAIN_WALL_CLASSES and field not in CLASS_LISTS:
+        return _CURTAIN_WALL_OTHER
+    since = COMMAND_SINCE.get(command)
+    if since is not None and tapir < since:
+        return (f"{command} arrived in Tapir {'.'.join(map(str, since))}, and this Archicad "
+                f"has {'.'.join(map(str, tapir))}; install_tapir updates it")
     if (command, field) in _REFUSED:
         return _REFUSED[(command, field)]
+    since = FIELD_SINCE.get((command, field))
+    if since is not None and tapir < since:
+        return (f"{command} takes {field} from Tapir {'.'.join(map(str, since))}, and this "
+                f"Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
+    value = fields.get(field)
+    since = VALUE_SINCE.get((command, field, value)) if isinstance(value, str) else None
+    if since is not None and tapir < since:
+        return (f"{command} takes {field} {value} from Tapir {'.'.join(map(str, since))}, "
+                f"and this Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
+    cut = _CUT_NEEDS_SLANT.get(command)
+    if cut is not None and field in ("begCut", "endCut") and isinstance(value, dict) \
+            and value.get("cutType") == cut[0] and "slantAngle" not in fields \
+            and not fields.get("isSlanted", details.get("isSlanted", True)):
+        return (f"Archicad keeps a {cut[0]} cut only on a slanted element; on {cut[1]} it "
+                f"makes the cut {cut[2]} and the cut it had is lost, though the change is "
+                "reported as failed. Set isSlanted true in the same change, or give "
+                "another cut")
+    if (command, field) == ("ModifyCurtainWallPanels", "classIndex"):
+        if _number(fields.get(field)) and fields[field] < 1:
+            return ("classIndex takes a panel class, 1 or more: 0 is a deleted panel and -1 a "
+                    "customized one")
+        if details.get("classIndex") == 0:
+            return "this panel is deleted; assigning a class would bring it back"
     if command == "ModifyRoofs" and details.get("roofClass") == "SinglePlane":
         return "ModifyRoofs changes multi-plane roofs only; this is a single-plane roof"
     if (command, field) == ("ModifyMorphs", "rotationDegreesZ") \
@@ -285,6 +436,9 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     partner = _NEEDS_OUTLINE.get((command, field))
     if partner is not None and partner not in fields \
             and not (command == "ModifyMeshes" and tapir >= MESH_PARTS_FIXED_IN):
+        if (command, field) in _REFUSED_WITHOUT_OUTLINE:
+            return (f"Tapir refuses {field} without {partner} in the same change: its "
+                    "indices refer to the outline's points")
         return f"Tapir ignores {field} unless {partner} is sent too"
     if field in _POSITIVE_ONLY.get(command, ()) and _number(fields.get(field)) \
             and fields[field] <= 0:
@@ -347,6 +501,12 @@ def current_value(command: str, field: str, entry: dict):
             return None
         return {"x": position.get("x"), "y": position.get("y"),
                 "z": details.get("zCoordinate")}
+    if command == CURTAIN_WALL_CLASSES:
+        # By class, so a read compares on the classes and fields that were sent.
+        classes = details.get(field)
+        if not isinstance(classes, list):
+            return None
+        return {class_label(c): copy.deepcopy(c) for c in classes if isinstance(c, dict)}
     if command == "ModifyRoofs" and field == "levels":
         levels = details.get("levels")
         if not isinstance(levels, list):
@@ -354,6 +514,17 @@ def current_value(command: str, field: str, entry: dict):
         return [{"levelHeight": level.get("height"), "levelAngle": level.get("angle")}
                 for level in levels]
     return copy.deepcopy(details.get(_READ_KEYS.get((command, field), field)))
+
+
+def labelled(command: str, field: str, value, entry: dict):
+    """A current value with the name that says what it means, for the dry run: a panel's
+    class index with its class name ("1 (Glass)"), since no read lists the class names."""
+    if (command, field) == ("ModifyCurtainWallPanels", "classIndex") \
+            and isinstance(value, int) and not isinstance(value, bool):
+        name = (entry.get("details") or {}).get("className")
+        if name:
+            return f"{value} ({name})"
+    return value
 
 
 def expected_read(command: str, field: str, sent, entry: dict):
@@ -369,7 +540,8 @@ def expected_read(command: str, field: str, sent, entry: dict):
 
 def compared(command: str, field: str) -> bool:
     """Whether a readback compares this field (False: geometry lists, no read)."""
-    return field not in _LIST_FIELDS and (command, field) not in _NO_READ
+    return (field not in _LIST_FIELDS and (command, field) not in _NO_READ
+            and (command, field) not in _POLYGON_FIELDS)
 
 
 def absolute_z(command: str, field: str, value) -> float | None:
@@ -442,7 +614,36 @@ def side_effects(command: str, fields: dict, entry: dict,
                    "the step values: what it did not take comes back under not_applied")
     if command == "ModifyRailings" and "height" in fields:
         out.append("height applies to every segment of the railing")
+    if command == "ModifyCurtainWallPanels" and "classIndex" in fields \
+            and details.get("classIndex") == -1:
+        out.append("the panel's own settings are replaced by those of class "
+                   f"{fields['classIndex']}")
+    if command == CURTAIN_WALL_CLASSES:
+        for name, word in CLASS_LISTS.items():
+            if name in fields:
+                out.append(f"every {word} of a changed {word} class in this curtain wall takes "
+                           f"the new values; a {word} customized apart from its class keeps "
+                           "its own")
+    if command == "ModifyHatches":
+        for pen, colour, side in _HATCH_PEN_COLOURS:
+            rgb = details.get(colour)
+            if pen in fields and colour not in fields and isinstance(rgb, dict):
+                out.append(f"switches off the hatch's RGB {side} colour ({_rgb(rgb)}); "
+                           f"give {colour} to keep it")
     return out
+
+
+# A hatch's fill pens and the RGB colours over them: ModifyHatches switches the colour off
+# when the pen is sent without it (the bundled schema says so), and HatchDetails shows
+# the colour only while it overrides the pen.
+_HATCH_PEN_COLOURS = (("fillPenIndex", "foregroundColor", "foreground"),
+                      ("fillBackgroundPenIndex", "backgroundColor", "background"))
+
+
+def _rgb(colour: dict) -> str:
+    """A ColorRGB as 'red, green, blue', each 0 to 1."""
+    return ", ".join(f"{colour[k]:g}" if _number(colour.get(k)) else str(colour.get(k))
+                     for k in ("red", "green", "blue"))
 
 
 def summarize(value):

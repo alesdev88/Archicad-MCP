@@ -51,7 +51,7 @@ from archicad_mcp.core.element_kinds import (
     tapir_requirement,
     tapir_version,
 )
-from archicad_mcp.extract import PROPERTY_FETCH_CHUNK, _fetch_types
+from archicad_mcp.extract import PROPERTY_FETCH_CHUNK, _fetch_types, element_payload
 
 # The types whose GDL parameters Tapir writes back with the element: its
 # SetGDLParametersOfElements patches the size of these and no others.
@@ -424,7 +424,7 @@ def _run_parameter_script(conn: ArchicadConnection, guids: list[str]) -> dict:
     """Run the parameter script of the elements whose GDL write went through."""
     if not conn.tapir_command_available(RUN_SCRIPT):
         return {"not_run": NO_RUN_SCRIPT}
-    items = [{"elementId": {"guid": g}} for g in guids]
+    items = element_payload(guids)
     sent = send_items(conn.tapir, RUN_SCRIPT, "elements", items, PARAMETER_CHUNK)
     failed = [{"guid": g, "command": RUN_SCRIPT, **outcome}
               for g, outcome in zip(guids, sent.outcomes) if isinstance(outcome, dict)]

@@ -11,6 +11,7 @@ from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core.create import CREATE_TYPES, create_elements
 from archicad_mcp.core.part_records import PartRecords
 from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json, build_registry
+from archicad_mcp.tapir_requirements import definitions_version
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
 from tests.fixtures.learned_parts import LEAVES, bed_record, door_record, store
@@ -41,7 +42,7 @@ class Plan:
 
     def __init__(self, types=None, refused=(), favorites=None, window="FloorPlan",
                  missing_commands=(), elsewhere=(), library=None, pictures=(),
-                 unread=(), archicad=29, tapir_version="2.0.0", walls=None,
+                 unread=(), archicad=29, tapir_version=definitions_version(), walls=None,
                  parameter_error=None, levels=(0.0, 3.0, 6.0), act_story=0,
                  wall_details=None):
         self.types = dict(types or {})
@@ -513,7 +514,6 @@ def test_a_tapir_older_than_the_definitions_is_warned_about():
 
 
 def test_the_tapir_the_definitions_come_from_is_not_warned_about():
-    from archicad_mcp.tapir_requirements import definitions_version
     result = create_elements(Plan(tapir_version=definitions_version()).connection(),
                              "wall", [WALL])
     assert result["warnings"] == []
@@ -921,7 +921,7 @@ def test_doors_by_part_name_warn_that_their_parameters_are_out_of_reach(element_
     assert not [w for w in from_favorite["warnings"] if "neither read nor written" in w]
 
 
-@pytest.mark.parametrize("version", ["2.0.0", "2.1.0"])
+@pytest.mark.parametrize("version", [definitions_version(), "9.0.0"])
 @pytest.mark.parametrize("element_type", ["door", "window"])
 def test_doors_by_part_name_do_not_warn_on_a_tapir_newer_than_1_8_0(element_type, version):
     # Tapir's main after 1.8.0 sets the part on the created opening only: the tool's
@@ -937,7 +937,7 @@ def test_doors_by_part_name_do_not_warn_on_a_tapir_newer_than_1_8_0(element_type
 def test_a_named_part_without_a_width_warns_that_it_takes_the_tool_width(element_type, tool):
     # Live 09.11.2026 (AC 29, Tapir 2.0.0): Empty Door, whose own A is 1.2 m, came in at the
     # Door tool's 0.9 m. The tool's own part stayed as it was.
-    plan = Plan(types={W1: "Wall"}, library=["Door"], tapir_version="2.0.0",
+    plan = Plan(types={W1: "Wall"}, library=["Door"],
                 favorites={"Door": ["Generic"], "Window": ["Generic"]})
     result = create_elements(plan.connection(), element_type,
                              [door(W1, libraryPartName="Door", sillHeight=0.0)])
@@ -1362,11 +1362,6 @@ def test_a_skylight_in_a_wall_is_skipped_with_the_reason():
     assert "goes in a Roof or Shell" in result["skipped"][0]["reason"]
 
 
-def test_the_skylight_schema_reply_says_its_surface_placement_is_unverified():
-    notes = " ".join(create_elements(Plan().connection(), "skylight", [])["notes"])
-    assert "surface" in notes and "not" in notes
-
-
 @pytest.mark.parametrize("element_type, item, favorite_type", [
     ("shell", {"shellClass": "Extruded", "profile": {"coordinates": [{"x": 0, "y": 0},
                                                                      {"x": 1, "y": 0}]}},
@@ -1466,6 +1461,27 @@ def test_database_is_refused_on_a_tapir_not_known_to_take_it(version):
         del plan.core.tapir_responses["GetAddOnVersion"]
     result = create_elements(conn, "text", [TEXT], dry_run=False, database=DB)
     assert "newer than 1.8.0" in result["error"]
+    assert plan.created == []
+
+
+LEVEL_DIMENSION = {"position": {"x": 0, "y": 0}}
+
+
+def test_a_level_dimension_goes_into_a_database_from_tapir_2_1_0():
+    plan = Plan(tapir_version="2.1.0")
+    conn = plan.connection()
+    create_elements(conn, "level_dimension", [LEVEL_DIMENSION], dry_run=False, database=DB)
+    assert plan.sent("CreateLevelDimensions") == [
+        {"levelDimensionsData": [LEVEL_DIMENSION], "databaseId": DB}]
+
+
+def test_a_level_dimension_database_is_refused_before_tapir_2_1_0():
+    # CreateLevelDimensions took no databaseId until 2.1.0, although the 2D commands
+    # did from the release after 1.8.0: an older Tapir refuses the whole call.
+    plan = Plan(tapir_version="2.0.2")
+    result = create_elements(plan.connection(), "level_dimension", [LEVEL_DIMENSION],
+                             dry_run=False, database=DB)
+    assert "2.1.0" in result["error"] and "2.0.2" in result["error"]
     assert plan.created == []
 
 
@@ -1602,3 +1618,59 @@ def test_an_openings_sill_is_not_filled(tmp_path):
     item = {k: v for k, v in placed_door(1.4, 2.0).items() if k != "sillHeight"}
     result = _opening_result(tmp_path, "door", record, item)
     assert "sillHeight" not in result["payload"]["doorsData"][0]
+
+
+# The four create commands of Tapir 2.0.1. Each goes into the active drawing window
+# (or databaseId), so none warns about the window.
+
+A1 = "00000000-0000-4000-8000-0000000000e1"
+ANGLE = {"firstLine": {"begCoordinate": {"x": 0, "y": 0}, "endCoordinate": {"x": 1, "y": 0}},
+         "secondLine": {"begCoordinate": {"x": 0, "y": 0}, "endCoordinate": {"x": 0, "y": 1}},
+         "arcPosition": {"x": 0.5, "y": 0.5}}
+RADIAL = {"elementId": {"guid": A1}, "dimensionLineEnd": {"x": 1, "y": 1}}
+PICTURE = {"path": "/tmp/plan.png", "position": {"x": 0, "y": 0}, "width": 2.0}
+CHANGE_MARKER = {"polygon": SQUARE, "changeId": "R1", "createChange": True,
+                 "changeDescription": "Revision 1"}
+
+
+@pytest.mark.parametrize("element_type, command, key, item", [
+    ("angle_dimension", "CreateAngleDimensions", "angleDimensionsData", ANGLE),
+    ("radial_dimension", "CreateRadialDimensions", "radialDimensionsData", RADIAL),
+    ("picture", "CreatePictures", "picturesData", PICTURE),
+    ("change_marker", "CreateChangeMarkers", "changeMarkersData", CHANGE_MARKER),
+])
+@pytest.mark.parametrize("window", ["FloorPlan", "Section", "Worksheet"])
+def test_the_tapir_2_0_1_types_are_created_in_the_active_drawing_window(
+        element_type, command, key, item, window):
+    plan = Plan(types={A1: "Arc"}, window=window)
+    conn = plan.connection()
+    assert create_elements(conn, element_type, [item])["warnings"] == []
+    result = create_elements(conn, element_type, [item], dry_run=False)
+    assert result["created"] == 1
+    assert plan.sent(command) == [{key: [item]}]
+
+
+@pytest.mark.parametrize("host", ["Arc", "Circle", "Wall"])
+def test_a_radial_dimension_measures_an_arc_a_circle_or_a_wall(host):
+    result = create_elements(Plan(types={A1: host}).connection(), "radial_dimension", [RADIAL])
+    assert result["ready"] == 1 and result["skipped"] == []
+
+
+def test_a_radial_dimension_on_a_slab_is_skipped_with_the_reason():
+    result = create_elements(Plan(types={A1: "Slab"}).connection(), "radial_dimension",
+                             [RADIAL])
+    assert result["ready"] == 0
+    assert "Slab" in result["skipped"][0]["reason"]
+
+
+@pytest.mark.parametrize("element_type, item, favorite_type", [
+    ("angle_dimension", ANGLE, "AngleDimension"),
+    ("radial_dimension", RADIAL, "RadialDimension"),
+])
+def test_the_new_dimensions_check_their_favourites(element_type, item, favorite_type):
+    plan = Plan(types={A1: "Arc"}, favorites={favorite_type: ["Known"]})
+    result = create_elements(plan.connection(), element_type,
+                             [{**item, "favoriteName": "Known"},
+                              {**item, "favoriteName": "Knwon"}])
+    assert [s["index"] for s in result["skipped"]] == [1]
+    assert "closest: Known" in result["skipped"][0]["reason"]

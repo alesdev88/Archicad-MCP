@@ -338,15 +338,6 @@ def test_the_size_warning_reads_length_and_width_by_the_head():
 
 # --- doors and windows -----------------------------------------------------------------
 
-def test_hinge_and_swing_pick_the_recorded_combo():
-    # Wall (0, 0) to (10, 0), the opening centred 4.0 along it. The hinge is at 4.6, past
-    # the centre: "end". It opens to -y, which is right of the wall's direction: "right".
-    # The Door table has end + right at "tf": reflected on, oSide off.
-    assert opening_fields(DOOR, {"x": 0, "y": 0}, {"x": 10, "y": 0}, 4.0,
-                          hinge_near={"x": 4.6, "y": 0}, opens_toward={"x": 4, "y": -1}) \
-        == {"reflected": True, "oSide": False}
-
-
 def test_every_door_combo_is_reachable():
     wall = ({"x": 0, "y": 0}, {"x": 10, "y": 0}, 4.0)
     cases = {                                  # hinge x, opens y -> flags

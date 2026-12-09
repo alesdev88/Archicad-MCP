@@ -64,10 +64,6 @@ def _check_range(argument: str, value, key: str) -> float:
     return value
 
 
-def _size_length(size: str) -> float:
-    return float(size.split()[0])
-
-
 def _asked_length(text: str) -> float:
     """The number at the start of a size text, 0 when there is none (as the part reads it)."""
     if not text[:1].isdigit():

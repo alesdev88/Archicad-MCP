@@ -8,7 +8,7 @@ from typing import Iterable
 from multiconn_archicad.errors import APIErrorBase, TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
-from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ZoneInfo
+from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ValueRead, ZoneInfo
 from archicad_mcp.tapir_requirements import _key, installed_version
 
 # Verified against a live Archicad 29.0 model (2026-07-16):
@@ -19,6 +19,8 @@ from archicad_mcp.tapir_requirements import _key, installed_version
 BUILTIN_LAYER = "ModelView_LayerName"
 BUILTIN_ZONE_NUMBER = "Zone_ZoneNumber"
 BUILTIN_ZONE_NAME = "Zone_ZoneName"
+# The Element ID, as create_elements and apply_favorites read and write it.
+BUILTIN_ELEMENT_ID = "General_ElementID"
 
 # Max element GUIDs per GetPropertyValuesOfElements request. Wide property
 # queries against large models have crashed Archicad's API bridge inside
@@ -54,6 +56,24 @@ TYPE_FETCH_CHUNK = 2000
 # MEP route "Unknown".
 UNTYPED = "Unknown"
 
+# The types, in Tapir's element type enum, of the parts that make up another
+# element: a beam's or column's segments, a curtain wall's segments, frames,
+# panels, junctions and accessories, a stair's treads, risers and structure, and
+# a railing's rails, posts, balusters, panels, segments, nodes, ends and
+# connections. Tapir's GetAllElements lists them beside the element they belong
+# to; the official API answers 7203 for each.
+SUB_ELEMENT_TYPES = frozenset({
+    "BeamSegment", "ColumnSegment",
+    "CurtainWallSegment", "CurtainWallFrame", "CurtainWallPanel", "CurtainWallJunction",
+    "CurtainWallAccessory",
+    "Riser", "Tread", "StairStructure",
+    "RailingToprail", "RailingHandrail", "RailingRail", "RailingPost", "RailingInnerPost",
+    "RailingBaluster", "RailingPanel", "RailingSegment", "RailingNode", "RailingBalusterSet",
+    "RailingPattern", "RailingToprailEnd", "RailingHandrailEnd", "RailingRailEnd",
+    "RailingToprailConnection", "RailingHandrailConnection", "RailingRailConnection",
+    "RailingEndFinish",
+})
+
 # Per-element error codes of the official API.GetTypesOfElements (live, AC
 # 29/5101, 2026-09-28). 7203 "Element not supported" means the element exists
 # and the official API has no type for it; 7204 "Element not found" means it
@@ -85,6 +105,8 @@ NOT_READ_WRITE = "; property writes go through the official API, so it cannot be
 # gate is on useSIUnits, which Tapir's GetPropertyValuesOfElements takes since
 # 2.0.0; includeAvailability is older.
 TAPIR_VALUE_FALLBACK_SINCE = (2, 0, 0)
+# Tapir 2.0.1 answers the official PropertyValueDetails shape directly.
+TYPED_VALUES = "GetTypedPropertyValuesOfElements"
 NOT_READ_UNKNOWN_ID = "the property id is not among the project's definitions"
 NOT_READ_TAPIR_ELEMENT = "Tapir could not read this element either: "
 
@@ -357,6 +379,22 @@ def tapir_cell(raw: dict, definition: dict) -> dict:
     return {"status": "normal", "type": cell_type, "value": values, "via": "tapir"}
 
 
+def _typed_cell(raw: object) -> dict | None:
+    """The cell for one item of Tapir's typed answer, or None when it is not
+    usable (the gap is then left for _mark_silent)."""
+    if not isinstance(raw, dict):
+        return None
+    if "error" in raw:
+        return {"status": "notEvaluated", "via": "tapir"}
+    detail = raw.get("propertyValue")
+    if not isinstance(detail, dict) or not isinstance(detail.get("status"), str):
+        return None
+    if detail["status"] == "normal" and not (
+            isinstance(detail.get("type"), str) and "value" in detail):
+        return None
+    return {**detail, "via": "tapir"}
+
+
 def _error_code(item: dict) -> int | None:
     return (item.get("error") or {}).get("code")
 
@@ -413,14 +451,23 @@ def _fill_from_tapir(conn, chunk: list[str], out: dict[str, dict[str, dict]],
                      names: list[str], ids: dict[str, dict],
                      definitions: dict[str, dict] | str | None,
                      report: dict | None) -> dict[str, dict] | str | None:
-    """Fill this chunk's notRead cells from one Tapir GetPropertyValuesOfElements.
+    """Fill this chunk's notRead cells from Tapir.
+
+    With Tapir 2.0.1's GetTypedPropertyValuesOfElements, every property that is
+    not Guid-valued is read typed (the official shape, taken as it comes); the
+    rest, and all of them without that command, go through one text
+    GetPropertyValuesOfElements parsed by tapir_cell. Each call sends only the
+    elements with a gap on one of its properties, and only those properties.
 
     `definitions` is None until a chunk first has a gap; then the gate and
     GetAllProperties are asked once, and the result (see _tapir_definitions)
     is returned for the following chunks. A gap whose id is not among the
     definitions is marked NOT_READ_UNKNOWN_ID and never sent, because one
-    unknown id fails every element of a Tapir call. Only elements with a gap
-    on a sendable property, and only properties with such a gap, are sent.
+    unknown id fails every element of a Tapir call (the typed command too:
+    live 01.12.2026, Tapir 2.0.2, it answered the element's row with an
+    error, not one error item). Only elements with a gap
+    on a sendable property, and only properties with such a gap, are sent
+    (see above).
     A cell the official read answered is never replaced. With the gate
     closed a gap keeps its reason. With it open, a gap Tapir gave no value
     for (the definitions or the value call failed, or the answer was short
@@ -452,42 +499,77 @@ def _fill_from_tapir(conn, chunk: list[str], out: dict[str, dict[str, dict]],
     gaps = {guid: gap for guid, gap in gaps.items() if gap}
     if not gaps:
         return definitions
-    elements = list(gaps)
-    sent = [n for n in names if any(n in gap for gap in gaps.values())]
+    typed_ok = conn.tapir_command_available(TYPED_VALUES)
+    typed_names, text_names = [], []
+    for name in names:
+        if not any(name in gap for gap in gaps.values()):
+            continue
+        is_guid = definition_of(name).get("propertyValueType") == "Guid"
+        (text_names if is_guid or not typed_ok else typed_names).append(name)
+
+    def elements_with_gap(call_names: list[str]) -> list[str]:
+        return [g for g, gap in gaps.items() if any(n in gap for n in call_names)]
+
+    def read(command: str, call_names: list[str], extra: dict, cell_of) -> None:
+        """One Tapir call for `call_names`; fills those names' gaps."""
+        if not call_names:
+            return
+        elements = elements_with_gap(call_names)
+        try:
+            response = conn.tapir(command, {
+                "elements": element_payload(elements),
+                "properties": [{"propertyId": ids[n]} for n in call_names],
+                **extra,
+            })
+        except APIErrorBase:
+            return
+        rows = response.get("propertyValuesForElements")
+        for guid, row in zip(elements, rows if isinstance(rows, list) else []):
+            if not isinstance(row, dict):
+                continue
+            cells = out[guid]
+            error = row.get("error")
+            if isinstance(error, dict):
+                reason = NOT_READ_TAPIR_ELEMENT + str(error.get("message") or "")
+                for name in call_names:
+                    if name in gaps[guid]:
+                        cells[name] = _not_read(reason)
+                continue
+            items = row.get("propertyValues")
+            for name, item in zip(call_names, items if isinstance(items, list) else []):
+                if name not in gaps[guid] or not isinstance(item, dict):
+                    continue
+                cell = cell_of(name, item)
+                if cell is not None:
+                    cells[name] = cell
+
+    def text_cell(name: str, item: dict) -> dict | None:
+        if "error" not in item and not isinstance(item.get("propertyValue", {}), dict):
+            return None
+        return tapir_cell(item, definition_of(name))
 
     if report is not None:
-        report["tapir_elements"] += len(elements)
-    try:
-        response = conn.tapir("GetPropertyValuesOfElements", {
-            "elements": element_payload(elements),
-            "properties": [{"propertyId": ids[n]} for n in sent],
-            "includeAvailability": True,
-            "useSIUnits": True,
-        })
-    except APIErrorBase:
-        _mark_silent(out, gaps)
-        return definitions
-
-    rows = response.get("propertyValuesForElements")
-    for guid, row in zip(elements, rows if isinstance(rows, list) else []):
-        if not isinstance(row, dict):
-            continue
-        cells = out[guid]
-        error = row.get("error")
-        if isinstance(error, dict):
-            reason = NOT_READ_TAPIR_ELEMENT + str(error.get("message") or "")
-            for name in gaps[guid]:
-                cells[name] = _not_read(reason)
-            continue
-        items = row.get("propertyValues")
-        for name, item in zip(sent, items if isinstance(items, list) else []):
-            if name not in gaps[guid] or not isinstance(item, dict):
-                continue
-            if "error" not in item and not isinstance(item.get("propertyValue", {}), dict):
-                continue
-            cells[name] = tapir_cell(item, definition_of(name))
+        report["tapir_elements"] += len(set(elements_with_gap(typed_names))
+                                        | set(elements_with_gap(text_names)))
+    # The typed call takes no includeAvailability or useSIUnits: it answers
+    # values in SI units, with options as EnumValueId.
+    read(TYPED_VALUES, typed_names, {}, lambda name, item: _typed_cell(item))
+    read("GetPropertyValuesOfElements", text_names,
+         {"includeAvailability": True, "useSIUnits": True}, text_cell)
     _mark_silent(out, gaps)
     return definitions
+
+
+def check_property_ceiling(count: int) -> None:
+    """Refuse a property read across more than MAX_PROPERTY_FETCH_ELEMENTS elements."""
+    if count > MAX_PROPERTY_FETCH_ELEMENTS:
+        raise PropertyFetchTooWideError(
+            f"Refusing to read properties across {count} elements "
+            f"(limit {MAX_PROPERTY_FETCH_ELEMENTS}). Wide property queries have "
+            "crashed Archicad's API on large models. Scope the query first "
+            "(find_elements by element type, story or classification, or a rule's "
+            "applies_to), or "
+            "raise ARCHICAD_MCP_MAX_PROPERTY_ELEMENTS if you accept the risk.")
 
 
 def fetch_property_cells(conn, guids: list[str], names: list[str], *,
@@ -517,14 +599,7 @@ def fetch_property_cells(conn, guids: list[str], names: list[str], *,
         report["tapir_elements"] = 0
     if not guids or not names:
         return {g: {} for g in guids}
-    if len(guids) > MAX_PROPERTY_FETCH_ELEMENTS:
-        raise PropertyFetchTooWideError(
-            f"Refusing to read properties across {len(guids)} elements "
-            f"(limit {MAX_PROPERTY_FETCH_ELEMENTS}). Wide property queries have "
-            "crashed Archicad's API on large models. Scope the query first "
-            "(find_elements by element type, story or classification, or a rule's "
-            "applies_to), or "
-            "raise ARCHICAD_MCP_MAX_PROPERTY_ELEMENTS if you accept the risk.")
+    check_property_ceiling(len(guids))
     ids = resolve_property_ids(conn, names)
     resolved = [n for n in names if n in ids]
     property_payload = [{"propertyId": ids[n]} for n in resolved]
@@ -561,6 +636,63 @@ def fetch_property_values(conn, guids: list[str], names: list[str], *,
     cells = fetch_property_cells(conn, guids, names, tapir_fallback=tapir_fallback)
     return {guid: {name: cell.get("value") for name, cell in per_name.items()}
             for guid, per_name in cells.items()}
+
+
+# Tapir 2.2.0's GetElementTable answers chosen columns of the given elements as
+# one row of strings per element (its GUID first), a page at a time: `limit`
+# rows (at most 5000) from `offset`, with nextOffset only when more follow. Its
+# field columns ElementID and Layer stand for these two built-in properties; a
+# value is empty when the element has none or the property is not available
+# for it. Its propertyId columns are property reads and are not used here.
+ELEMENT_TABLE = "GetElementTable"
+TABLE_FIELDS = {BUILTIN_ELEMENT_ID: "ElementID", BUILTIN_LAYER: "Layer"}
+
+
+def fetch_table_fields(conn, guids: list[str], fields: list[str]) -> dict[str, dict[str, str]]:
+    """guid -> {field -> its string}, from GetElementTable, for the elements it
+    answered. The caller checks conn.tapir_command_available(ELEMENT_TABLE).
+
+    One call per PROPERTY_FETCH_CHUNK elements, paged with offset and
+    nextOffset. Rows are matched by GUID without case (Tapir answers them upper
+    case). A refused call, an answer whose header is not the one asked for, and
+    a row that is short or holds a non-string leave their elements out of the
+    result, for the caller to read some other way.
+    """
+    out: dict[str, dict[str, str]] = {}
+    columns = [{"field": f} for f in fields]
+    header = ["guid", *fields]
+    for start in range(0, len(guids), PROPERTY_FETCH_CHUNK):
+        chunk = guids[start:start + PROPERTY_FETCH_CHUNK]
+        spelled = {g.upper(): g for g in chunk}
+        offset = 0
+        while True:
+            try:
+                response = conn.tapir(ELEMENT_TABLE, {
+                    "columns": columns, "elements": element_payload(chunk),
+                    "offset": offset, "limit": len(chunk)})
+            except APIErrorBase:
+                break
+            if not isinstance(response, dict) or response.get("columns", header) != header:
+                break
+            rows = response.get("rows")
+            if not isinstance(rows, list):
+                break
+            for row in rows:
+                if not (isinstance(row, list) and len(row) == len(header)
+                        and all(isinstance(v, str) for v in row)):
+                    continue
+                guid = spelled.get(row[0].upper())
+                if guid is not None:
+                    out[guid] = dict(zip(fields, row[1:]))
+            # Given elements, the table has at most one row per element, so a
+            # nextOffset at or past the chunk's end, or not past this page's
+            # offset, cannot lead to more rows.
+            following = response.get("nextOffset")
+            if (not isinstance(following, int) or isinstance(following, bool)
+                    or following <= offset or following >= len(chunk)):
+                break
+            offset = following
+    return out
 
 
 def _fetch_classifications(conn, guids: list[str]) -> dict[str, dict[str, str | None]]:
@@ -699,11 +831,29 @@ def _fetch_floor_indices(conn, guids: list[str]) -> dict[str, int | None]:
     return out
 
 
+def _with_element_read(needs: frozenset[str], property_names: frozenset[str],
+                       element_types: frozenset[str] | None, queries: list):
+    """needs, property_names and element_types widened to read the property of each
+    ValueQuery in `queries` element by element, over the query's element type (every
+    type for None) on top of what the other rules read."""
+    types = {q.element_type for q in queries}
+    if None in types:
+        scope = None
+    elif "elements" not in needs:
+        # No other rule reads elements, so element_types narrows nothing yet.
+        scope = frozenset(types)
+    else:
+        scope = None if element_types is None else element_types | types
+    return (needs | {"elements", "properties"},
+            property_names | {q.property for q in queries}, scope)
+
+
 def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
                    property_names: frozenset[str] = frozenset(),
                    element_types: frozenset[str] | None = None,
                    collision_queries: frozenset = frozenset(),
-                   ifc_story_types: frozenset[str] = frozenset()) -> ModelSnapshot:
+                   ifc_story_types: frozenset[str] = frozenset(),
+                   value_queries: frozenset = frozenset()) -> ModelSnapshot:
     """Build a ModelSnapshot fetching only what `needs` demands.
 
     When `element_types` is given, the per-element data (types, properties,
@@ -714,7 +864,20 @@ def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
     independent of this filter. `collision_queries` (core.collisions
     CollisionQuery) are answered when `needs` has "collisions", once each.
     `ifc_story_types` are the types whose IFC story "ifc_structure" reads.
+    `value_queries` (rules.types ValueQuery) are answered first, when `needs` has
+    "value_summary", by GetPropertyValueSummary; a query it cannot answer adds its
+    property and element type to the element read, for its rule to judge.
     """
+    value_reads = None
+    if "value_summary" in needs:
+        # Imported here: core.value_summary imports this module.
+        from archicad_mcp.core.value_summary import read_value_summary
+        value_reads = {q: read_value_summary(conn, q) for q in sorted(value_queries, key=repr)}
+        unanswered = [q for q, read in value_reads.items() if not isinstance(read, ValueRead)]
+        if unanswered:
+            needs, property_names, element_types = _with_element_read(
+                needs, frozenset(property_names), element_types, unanswered)
+
     elements: tuple[ElementInfo, ...] = ()
     layers: tuple[str, ...] = ()
     zones: tuple[ZoneInfo, ...] = ()
@@ -801,4 +964,4 @@ def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
 
     return ModelSnapshot(elements=elements, layers=layers, zones=zones, ifc_properties=ifc,
                          collisions=collisions, missing_parts=missing_parts,
-                         ifc_structure=ifc_structure)
+                         ifc_structure=ifc_structure, value_reads=value_reads)

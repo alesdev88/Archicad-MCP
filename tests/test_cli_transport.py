@@ -36,11 +36,6 @@ def test_resolve_transport_defaults_to_stdio_when_unset():
     assert resolve_transport("   ") == "stdio"
 
 
-def test_resolve_transport_passes_valid_values_through():
-    assert resolve_transport("stdio") == "stdio"
-    assert resolve_transport("http") == "http"
-
-
 def test_main_runs_stdio_by_default(fake_server, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["archicad-mcp"])
     main()

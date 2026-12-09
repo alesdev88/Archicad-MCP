@@ -6,6 +6,8 @@ verification finds a mismatch, fix it HERE and in extract.py only.
 """
 import copy
 
+from archicad_mcp.tapir_requirements import definitions_version
+
 E = [{"elementId": {"guid": g}} for g in ("w-1", "w-2", "z-1")]
 
 GET_ALL_ELEMENTS = {"elements": E}
@@ -213,7 +215,9 @@ TAPIR = {
                        "isTeamwork": False,
                        "projectLocation": "/Users/tester/Test House.pln",
                        "projectPath": "/Users/tester/Test House.pln"},
-    "GetAddOnVersion": {"version": "2.0.0"},
+    # The Tapir the bundled definitions come from, so a definitions sync does not
+    # leave the fixture warning that its add-on is out of date.
+    "GetAddOnVersion": {"version": definitions_version()},
     # Archicad changes only elements of the active window's database.
     "GetCurrentWindowType": {"currentWindowType": "FloorPlan"},
     # Tapir sees the whole plan; the official API.GetAllElements sees model

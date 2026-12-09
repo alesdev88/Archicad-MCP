@@ -44,10 +44,6 @@ def scrub_credentials(value):
     return _scrub(value)
 
 
-def sanitize_project_info(info: dict) -> dict:
-    return {key: _scrub(value) for key, value in info.items()}
-
-
 def project_identity(conn: ArchicadConnection) -> dict | None:
     """What tells two open projects apart, or None without Tapir.
 
@@ -74,7 +70,7 @@ def get_project_info(conn: ArchicadConnection) -> dict:
         out["note"] = ("Install the Tapir add-on for project name, stories, "
                        "hotlinks and geolocation.")
         return out
-    out["project"] = sanitize_project_info(conn.tapir("GetProjectInfo"))
+    out["project"] = {key: _scrub(value) for key, value in conn.tapir("GetProjectInfo").items()}
     out["stories"] = conn.tapir("GetStories").get("stories", [])
     out["hotlinks"] = conn.tapir("GetHotlinks").get("hotlinks", [])
     geo = conn.tapir("GetGeoLocation")

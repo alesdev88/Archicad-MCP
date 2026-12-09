@@ -46,6 +46,13 @@ def ifc_story_types(rules: Sequence[Rule]) -> frozenset[str]:
     return frozenset(t for r in rules for t in getattr(r, "story_element_types", ()))
 
 
+def value_queries(rules: Sequence[Rule]) -> frozenset:
+    """The questions the rules ask of GetPropertyValueSummary (unique-value and
+    value-pattern scoped by element type only)."""
+    return frozenset(q for r in rules
+                     if (q := getattr(r, "value_query", None)) is not None)
+
+
 def filter_by_tag(rules: Sequence[Rule], tag: str | None) -> list[Rule]:
     if tag is None:
         return list(rules)

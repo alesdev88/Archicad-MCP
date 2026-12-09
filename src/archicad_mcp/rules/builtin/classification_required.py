@@ -11,8 +11,6 @@ from archicad_mcp.rules.builtin.base import (
 )
 from archicad_mcp.rules.types import ModelSnapshot, RuleConfigError, RuleResult, Severity
 
-TYPE_NAME = "classification-required"
-
 
 @dataclass(frozen=True)
 class ClassificationRequiredRule:

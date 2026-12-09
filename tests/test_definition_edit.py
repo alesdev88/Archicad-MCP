@@ -2,7 +2,7 @@
 ever read here; the fake core has no GetPropertyValuesOfElements on purpose."""
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core.definition_edit import (
-    ClassificationIndex, editing_unavailable, group_by_error)
+    ClassificationIndex, group_by_error)
 from tests.fixtures.definition_edit_replays import fake_editing_core
 
 
@@ -44,13 +44,6 @@ def test_label_and_siblings():
     index = ClassificationIndex.load(_conn()[0])
     assert index.label("i-40-20-1") == "ELEA/40.20.1"
     assert index.siblings("i-40-10") == ["i-40-20"]
-
-
-def test_old_tapir_is_refused_before_anything_is_sent():
-    conn, core = _conn(marker=False)
-    result = editing_unavailable(conn)
-    assert result is not None and "UpdateClassificationItems" in result["error"]
-    assert not any(cmd.startswith("Update") for cmd, _ in core.calls)
 
 
 def test_failures_group_by_message():

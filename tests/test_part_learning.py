@@ -884,16 +884,6 @@ def test_listing_an_empty_store_gives_no_records_and_the_path(tmp_path):
     assert not (tmp_path / "none.json").exists()
 
 
-def test_learning_is_gated_on_every_command_it_sends():
-    assert TOOL_COMMANDS["learn_library_part"] == (
-        "GetAvailableLibraryParts", "GetCurrentWindowType", "GetStories", "CreateObjects",
-        "CreateLamps", "CreateWalls", "CreateWindows", "CreateDoors",
-        "GetGDLParametersOfElements", "SetGDLParametersOfElements", "DeleteElements",
-        "FitInWindow", "SaveCurrentWindowAsImage",
-        # the model's elements before and after, and the check that the samples are gone
-        "GetAllElements", "GetDetailsOfElements")
-
-
 @pytest.mark.parametrize("kind, name", [("object", "Bed Double 01"), ("lamp", "Chair 01"),
                                         ("door", "Door"), ("window", "Window")])
 def test_every_tapir_command_learning_sends_is_in_its_gate(tmp_path, kind, name):

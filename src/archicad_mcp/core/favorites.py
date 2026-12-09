@@ -31,6 +31,7 @@ from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core.attributes import layer_table
+from archicad_mcp.core.create_placement import _listed
 from archicad_mcp.core.editability import NOT_FOUND, _details, reason_text, refusals
 from archicad_mcp.core.element_data import cap_list
 from archicad_mcp.core.modify import _grouped_warnings
@@ -74,10 +75,6 @@ _OWN_PART_WARNING = ("keeps its own library part, Element ID and layer (Tapir 1.
 _HEIGHT_ALONE_WARNING = ("a kept height alone is recomputed by Archicad while the "
                          "favourite's relativeTopStory links the top to a story: keep "
                          "height, relativeTopStory and topOffset together")
-
-
-def _listed(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def keeps_fields(conn: ArchicadConnection) -> bool:

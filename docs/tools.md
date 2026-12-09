@@ -31,6 +31,15 @@ made in an older Archicad needs File > Save As once, as does one never saved, an
 the tool does no Save As itself. `file_updated` says whether the file on disk
 changed. On a Teamwork project it saves your local copy and sends nothing.
 
+`get_model_summary` counts the elements by type, and with `include_layer_story` by
+layer, story and renovation status. On Tapir 2.2.0 it asks Tapir's `GetModelSummary`:
+one call and no property read, with sub-elements (a beam's segments, a curtain wall's
+frames and panels, stair and railing parts) under `parts` and the GDL objects that belong
+to another element (zone stamps, stair parts) under `owned_parts`. Live on a model of
+78,583 elements it gave the same total as the element-by-element count in 0.8 s instead
+of 8 s, and the layer and story breakdown that the old path refuses at the property read
+ceiling.
+
 `highlight_failures` zooms to the failures as well as highlighting them; a rule
 with no failures removes the highlight. Rules are described in
 [Writing rules](rules.md).
@@ -42,6 +51,8 @@ groups of comparisons, AND or OR within a group, OR between groups, an
 element-type filter per group, 22 operators including string matching,
 classification branch tests and the four senses of "empty". Story comparisons
 need no element read on Tapir 1.7.3, so they have no element ceiling there.
+On Tapir 2.2.0, comparisons on the Element ID and the layer name are answered from
+Tapir's `GetElementTable` without a property read (`table_reads` in the result).
 `search_definitions` is the step before it: a fuzzy, accent-insensitive search
 over property and attribute definitions that returns the exact address the
 other tools accept and whether the value can be written. Both are documented in
@@ -89,9 +100,51 @@ On a Tapir newer than 1.8.0 it also changes stairs and railings, and the name an
 reference ID of sections, elevations and detail and worksheet markers, and a
 marker's clip polygon. `id` stays the Element ID everywhere, so the reference ID in
 the marker is `reference_id`. Archicad solves a stair again after a change and may
-adjust the step values, which show up under `not_applied`. MEP elements stay in the
+adjust the step values, which show up under `not_applied`. On Tapir 2.0.1 or newer it
+also changes hatches, polylines, angle dimensions, pictures and curtain wall
+panels, and on 2.0.2 radial dimensions. On 2.2.0 columns take their end cuts
+(`begCut`, `endCut`) and a polygonal wall a new outline (`polygonOutline`,
+`polygonArcs`). A Vertical cut on an upright column, or a Horizontal one on a level
+beam, is refused unless the element is slanted: Archicad would make it the other
+plane and lose the cut it had. Archicad 29 does not turn an existing wall polygonal
+or back, so such a change comes back under `failed`; a polygonal wall is made new
+with `create_elements`. A dimension changes its settings only,
+never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
+the panel class (1 or more; the dry run shows the current `className` beside it),
+and is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
+answers that Archicad accepted the change but did not apply it, and the commit
+lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
+story, layer, draw order or `id`. Archicad cannot change a picture in place: it
+replaces it with a new one with a new GUID, and the labels, dimensions,
+properties and classifications of the old one are lost. A commit therefore
+replaces a picture the call changes only with `replace_pictures=true`; without
+it the picture is skipped with the reason and the other changes go ahead. A call
+that would change nothing on a picture (every field given already has that
+value) is skipped either way, since Archicad would replace the picture all the
+same. The dry run warns about each picture, and `replaced` in the result lists
+`guid` and `new_guid` of every picture replaced. MEP elements stay in the
 gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
 command from the type.
+
+On Tapir 2.2.0 a curtain wall takes `frameClasses` and `panelClasses`: its custom frame
+classes (4 and up) and its panel classes (1 and up), each picked by `classIndex` or
+`className`, with only the given fields changed (a frame contour's `a1`, `a2`, `b1`,
+`b2`; a panel's `thickness` and surfaces, by name or GUID). Every frame or panel of the
+class in that curtain wall takes the change. No other curtain wall field goes through
+this tool; `ModifyCurtainWalls` is in the gateway. Live on Archicad 29, frame contours
+and panel thickness landed and read back; a panel class surface did not: Archicad
+accepted it and applied nothing, and the commit lists it under `failed`.
+
+`one_undo_step=true` (Tapir 2.2.0) sends the whole commit as one `ExecuteCommands`: one
+Undo in Archicad takes it all back, and it is all or nothing. When one change fails,
+Archicad rolls back everything, `modified` is 0, `rolled_back` is true, `failed` names
+what failed and `not_changed` the rest. A call that needs a command `ExecuteCommands`
+does not run (beams, columns, doors, windows, stairs, railings, markers, labels,
+dimensions, curtain walls and their panels, pictures), the door and window leaf write,
+or Suspend Groups switched for a move is refused before anything is sent, and the dry
+run says whether the call can go as one step. Without it a commit stays best effort,
+one undo step per command.
 
 `apply_favorites` makes elements match an office favourite: "make these 40 doors
 Internal Door". Without a favourite it lists the ones that fit. The dry run
@@ -114,7 +167,10 @@ per element. `to_defaults=true` sets a tool's defaults instead. Needs Tapir 1.5.
 `move_elements` and `delete_elements` need `confirm=true`. Archicad changes only
 elements in the active window's database and answers success for the rest, so
 both leave out the elements it would refuse and say why; delete reads back
-afterwards what actually went.
+afterwards what actually went. From Tapir 2.1.0 delete also lists under
+`also_deleted` what Archicad deleted with them because it belongs to one: a wall's
+or slab's doors, windows and openings, a roof's skylights, the railings on a
+deleted edge.
 
 `edit_attributes` creates, changes and deletes attributes (layers, layer
 combinations, lines, fills, zone categories, pen tables, profiles, building
@@ -146,7 +202,7 @@ Needs Tapir 1.6.0.
 
 ## Creating
 
-`create_elements` places any of the 51 element types Tapir can create: walls,
+`create_elements` places any of the 55 element types Tapir can create: walls,
 beams, columns, slabs, roofs, shells, morphs, meshes, stairs, railings (also along
 a 3D polyline), zones, curtain walls, grid elements, objects, lamps, doors and
 windows in walls, skylights in roofs and shells, openings (also from the Opening
@@ -154,7 +210,8 @@ tool's settings, Archicad 29), analytical loads, supports and links (Archicad 26
 MEP routes, elements, flexible segments and take-offs (Archicad 28), electrical
 panels, devices and circuits (Archicad 30), sections, elevations (Tapir 2.0), interior elevations, detail
 and worksheet markers, hotlink instances, 2D lines to texts and labels, keynote
-labels, dimensions and drawings on a layout. Shells, skylights, polyline railings,
+labels, dimensions, angle and radial dimensions, pictures, change markers (Tapir 2.0.1)
+and drawings on a layout. Shells, skylights, polyline railings,
 flexible segments, take-offs and the two markers need a Tapir newer than 1.8.0. Items use Tapir's own
 fields; `items=[]` returns a type's schema with notes on what it leaves out. The
 dry run validates every item, checks that a named favourite or library part
@@ -166,9 +223,12 @@ about a door or window without `sillHeight`. On Tapir 1.7.3 most types also take
 the Element ID as `id`. Model elements are placed from the floor plan or the 3D
 window; 2D elements go into the active drawing window, or, on a Tapir newer than
 1.8.0, into the database given as `database` (a `{"guid": ...}`, for lines, arcs,
-circles, polylines, splines, hatches, hotspots, texts and labels). With `database`,
+circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
+2.1.0 level dimensions, into a floor plan, worksheet or detail). With `database`,
 a label's parent is not checked, because that check knows only the active window's
-elements.
+elements. From Tapir 2.2.0 items take `drawIndex`, the Display Order level (1 to 14),
+columns take their end cuts, and walls a polygonal outline (`geometryType`
+Polygonal with `polygonOutline` and `polygonArcs`).
 
 `create_swept_beam`, `create_road_marking` and `create_road_arrow` place GDL objects
 of this project along a path or an existing element: a beam swept along a 3D path
@@ -275,8 +335,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-863 commands with the Tapir 2.0.0 definitions (73 official, 790 Tapir), 387
-reads and 476 writes. The write half needs `confirm=true`, because it can reach
+916 commands with the Tapir 2.2.0 definitions (73 official, 843 Tapir), 400
+reads and 516 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`. The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)
 shows which commands have a tool of their own.

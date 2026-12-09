@@ -26,8 +26,14 @@ _DEFINITIONS = {"properties": [
      "propertyCollectionType": "Single", "propertyMeasureType": "Default"},
     {"propertyId": {"guid": "PID-X/LAYER"}, "propertyValueType": "String",
      "propertyCollectionType": "Single", "propertyMeasureType": "Default"},
+    {"propertyId": {"guid": "PID-X/OWNER"}, "propertyValueType": "Guid",
+     "propertyCollectionType": "Single", "propertyMeasureType": "Default"},
 ]}
-_TAPIR_VALUES = {"pid-General_Locked": "True", "pid-X/Layer": "A-WALL"}
+_TAPIR_VALUES = {"pid-General_Locked": "True", "pid-X/Layer": "A-WALL", "pid-X/Owner": "GUID-1"}
+_TYPED_VALUES = {
+    "pid-General_Locked": {"type": "boolean", "status": "normal", "value": True},
+    "pid-X/Layer": {"type": "string", "status": "normal", "value": "A-WALL"},
+}
 _TAPIR_ELEMENT_ERROR = {"error": {"code": -2130312908,
                                   "message": "Failed to get property values for element"}}
 
@@ -40,10 +46,18 @@ def _tapir_answer(params):
     return {"propertyValuesForElements": [row for _ in params["elements"]]}
 
 
+def _typed_answer(params):
+    """Tapir's typed answer: every value of _TYPED_VALUES, in the order asked."""
+    row = {"propertyValues": [{"propertyValue": _TYPED_VALUES[p["propertyId"]["guid"]]}
+                              for p in params["properties"]]}
+    return {"propertyValuesForElements": [row for _ in params["elements"]]}
+
+
 def _fake(official_rows=None, version="2.0.0", tapir=True, values=_tapir_answer,
-          definitions=_DEFINITIONS):
+          definitions=_DEFINITIONS, typed=False, typed_values=_typed_answer):
     """A FakeCore whose official read answers `official_rows` (guid -> row),
-    with Tapir `version` answering `definitions` and `values`."""
+    with Tapir `version` answering `definitions` and `values`; with `typed`,
+    Tapir also has GetTypedPropertyValuesOfElements, answering `typed_values`."""
     official_rows = _OFFICIAL_ROWS if official_rows is None else official_rows
 
     def property_ids(params):
@@ -59,12 +73,16 @@ def _fake(official_rows=None, version="2.0.0", tapir=True, values=_tapir_answer,
 
     tapir_responses = {"GetAddOnVersion": {"version": version},
                        "GetPropertyValuesOfElements": values}
+    if typed:
+        tapir_responses[extract.TYPED_VALUES] = typed_values
     if definitions is not None:
         tapir_responses["GetAllProperties"] = definitions
     return FakeCore(official={
         "API.GetPropertyIds": property_ids,
         "API.GetPropertyValuesOfElements": official_values,
-        "API.IsAddOnCommandAvailable": {"available": tapir},
+        "API.IsAddOnCommandAvailable": lambda params: {"available": tapir and (
+            params["addOnCommandId"]["commandName"] != "GetTypedPropertyValuesOfElements"
+            or typed)},
     }, tapir=tapir_responses)
 
 
@@ -89,6 +107,11 @@ def _conn(core):
 def tapir_calls(core):
     """Parameters of each Tapir value call (the official one is API.-prefixed)."""
     return [p for c, p in core.calls if c == "GetPropertyValuesOfElements"]
+
+
+def typed_calls(core):
+    """Parameters of each Tapir typed value call."""
+    return [p for c, p in core.calls if c == "GetTypedPropertyValuesOfElements"]
 
 
 def _tapir_commands(core):
@@ -285,13 +308,6 @@ def test_a_malformed_tapir_answer_leaves_the_gaps_not_read(answer):
     assert cells["w-1"]["X/Layer"] == _SILENT_DEFINITION
 
 
-def test_the_report_counts_elements_sent_to_tapir():
-    report = {}
-    fetch_property_cells(_conn(_fake()), ["label-1", "w-1"], NAMES, tapir_fallback=True,
-                         report=report)
-    assert report == {"tapir_elements": 2}
-
-
 def test_fetch_property_values_passes_the_flag():
     conn = _conn(_fake())
     assert fetch_property_values(conn, ["label-1"], ["General_Locked"], tapir_fallback=True) == {
@@ -317,3 +333,125 @@ def test_a_silent_tapir_does_not_say_tapir_would_read_it():
     reason = cells["label-1"]["General_Locked"]["reason"]
     assert reason.endswith("; Tapir did not answer it either")
     assert "Tapir 2.0.0" not in reason
+
+
+# --- the typed read (Tapir 2.0.1) ---
+
+_LOCKED_TYPED = {"type": "boolean", "status": "normal", "value": True, "via": "tapir"}
+
+
+def test_a_typed_cell_is_used_as_it_comes():
+    core = _fake(typed=True)
+    cells = fetch_property_cells(_conn(core), ["label-1", "w-1"], NAMES, tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == _LOCKED_TYPED
+    assert cells["label-1"]["X/Layer"] == {
+        "type": "string", "status": "normal", "value": "A-WALL", "via": "tapir"}
+    assert cells["w-1"]["X/Layer"] == {
+        "type": "string", "status": "normal", "value": "A-WALL", "via": "tapir"}
+    assert tapir_calls(core) == []
+    [sent] = typed_calls(core)
+    assert set(sent) == {"elements", "properties"}
+    assert sent["elements"] == element_payload(["label-1", "w-1"])
+    assert sent["properties"] == [{"propertyId": ID["General_Locked"]}, {"propertyId": ID["X/Layer"]}]
+
+
+def test_an_option_set_keeps_its_id():
+    value = {"type": "singleEnum", "status": "normal",
+             "value": {"type": "nonLocalizedValue", "nonLocalizedValue": "EI60"}}
+    core = _fake(typed=True, typed_values={"propertyValuesForElements": [
+        {"propertyValues": [{"propertyValue": value}]}]})
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["X/Layer"], tapir_fallback=True)
+    assert cells["label-1"]["X/Layer"] == {**value, "via": "tapir"}
+
+
+def test_a_guid_property_goes_to_the_text_read_in_the_same_chunk():
+    core = _fake(typed=True)
+    report = {}
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked", "X/Owner"],
+                                 tapir_fallback=True, report=report)
+    assert cells["label-1"]["General_Locked"] == _LOCKED_TYPED
+    assert cells["label-1"]["X/Owner"] == {
+        "status": "normal", "type": "string", "value": "GUID-1", "via": "tapir"}
+    [typed] = typed_calls(core)
+    [text] = tapir_calls(core)
+    assert typed["properties"] == [{"propertyId": ID["General_Locked"]}]
+    assert text["properties"] == [{"propertyId": {"guid": "pid-X/Owner"}}]
+    assert typed["elements"] == text["elements"] == element_payload(["label-1"])
+    assert report == {"tapir_elements": 1}
+
+
+def test_without_the_typed_command_the_text_read_answers_alone():
+    core = _fake(typed=False)
+    cells = fetch_property_cells(_conn(core), ["label-1", "w-1"], NAMES, tapir_fallback=True)
+    assert typed_calls(core) == []
+    assert len(tapir_calls(core)) == 1
+    assert cells["label-1"]["General_Locked"] == {
+        "status": "normal", "type": "boolean", "value": True, "via": "tapir"}
+    assert cells["w-1"]["X/Layer"] == {
+        "status": "normal", "type": "string", "value": "A-WALL", "via": "tapir"}
+
+
+def test_a_raising_typed_call_leaves_only_its_gaps_silent():
+    core = _fake(typed=True, typed_values=_raises)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked", "X/Owner"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == _SILENT_ELEMENT
+    assert cells["label-1"]["X/Owner"] == {
+        "status": "normal", "type": "string", "value": "GUID-1", "via": "tapir"}
+
+
+@pytest.mark.parametrize("answer", [
+    {"propertyValuesForElements": []},
+    {"propertyValuesForElements": [{"propertyValues": []}]},
+    {"propertyValuesForElements": [{"propertyValues": [{"propertyValue": "x"}]}]},
+    {"propertyValuesForElements": [{"propertyValues": [
+        {"propertyValue": {"status": "normal", "type": "string"}}]}]},
+])
+def test_an_unusable_typed_answer_leaves_the_gap_silent(answer):
+    core = _fake(typed=True, typed_values=answer)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == _SILENT_ELEMENT
+
+
+def test_a_typed_error_item_is_not_evaluated():
+    answer = {"propertyValuesForElements": [{"propertyValues": [
+        {"error": {"code": 1, "message": "not evaluated"}}]}]}
+    core = _fake(typed=True, typed_values=answer)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == {"status": "notEvaluated", "via": "tapir"}
+
+
+def test_a_typed_row_error_names_tapirs_message():
+    answer = {"propertyValuesForElements": [_TAPIR_ELEMENT_ERROR]}
+    core = _fake(typed=True, typed_values=answer)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == {
+        "status": "notRead",
+        "reason": extract.NOT_READ_TAPIR_ELEMENT + "Failed to get property values for element"}
+
+
+def test_a_text_row_error_leaves_the_typed_cells_of_the_same_element():
+    answer = {"propertyValuesForElements": [_TAPIR_ELEMENT_ERROR]}
+    core = _fake(typed=True, values=answer)
+    cells = fetch_property_cells(_conn(core), ["label-1"], ["General_Locked", "X/Owner"],
+                                 tapir_fallback=True)
+    assert cells["label-1"]["General_Locked"] == _LOCKED_TYPED
+    assert cells["label-1"]["X/Owner"] == {
+        "status": "notRead",
+        "reason": extract.NOT_READ_TAPIR_ELEMENT + "Failed to get property values for element"}
+
+
+def test_the_report_counts_an_element_once_across_both_calls():
+    rows = {"label-1": _REFUSED_ELEMENT,
+            "w-1": {"propertyValues": [_ANSWERED, _REFUSED_DEFINITION]}}
+    core = _fake(official_rows=rows, typed=True)
+    report = {}
+    cells = fetch_property_cells(_conn(core), ["label-1", "w-1"], ["General_Locked", "X/Owner"],
+                                 tapir_fallback=True, report=report)
+    assert typed_calls(core)[0]["elements"] == element_payload(["label-1"])
+    assert tapir_calls(core)[0]["elements"] == element_payload(["label-1", "w-1"])
+    assert cells["w-1"]["X/Owner"]["value"] == "GUID-1"
+    assert report == {"tapir_elements": 2}

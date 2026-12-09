@@ -10,8 +10,6 @@ from archicad_mcp.core.collisions import (
 from archicad_mcp.rules.builtin.base import common_fields
 from archicad_mcp.rules.types import ModelSnapshot, RuleConfigError, RuleResult, Severity
 
-TYPE_NAME = "no-collisions"
-
 
 def _types(cfg: dict, key: str, rule_id: str) -> tuple[str, ...] | None:
     raw = cfg.get(key)

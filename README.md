@@ -24,13 +24,14 @@ Archicad's JSON API and the
 
 **Claude Desktop:** download the bundle for your platform from the
 [latest release](https://github.com/alesdev88/Archicad-MCP/releases/latest) and
-drag it into **Settings > Extensions**. It carries its own Python, so there is
-nothing else to install.
+double-click it, or open **Settings > Desktop app**, choose **Manage** next to
+Extensions and drag it in (older versions: **Settings > Extensions**). It
+carries its own Python, so there is nothing else to install.
 
 | Platform | File |
 |---|---|
-| Windows | `archicad-mcp-1.1.0-win32.mcpb` |
-| macOS (Apple silicon) | `archicad-mcp-1.1.0-darwin-arm64.mcpb` |
+| Windows | `archicad-mcp-1.5.0-win32.mcpb` |
+| macOS (Apple silicon) | `archicad-mcp-1.5.0-darwin-arm64.mcpb` |
 
 To update, ask Claude to **update the extension**: it downloads the newest
 release, checks it and opens Claude Desktop's install dialog.
@@ -42,13 +43,20 @@ uv tool install archicad-mcp-server
 claude mcp add archicad -- archicad-mcp --mode full
 ```
 
+**ChatGPT desktop app and Codex** (the Codex app is now part of the ChatGPT
+desktop app; needs uv): run `uv tool install archicad-mcp-server`, then in the
+app open **Settings > Plugins > MCP servers > Add server**, choose **STDIO**,
+and give the full path to `archicad-mcp` with the arguments `--mode` and
+`full`. The Codex CLI writes the same entry with `codex mcp add`. Details:
+[ChatGPT desktop app and Codex](docs/install.md#chatgpt-desktop-app-and-codex).
+
 **Tapir:** most tools need the Tapir add-on in Archicad. Ask the client to
 **install Tapir**, or run `archicad-mcp install-tapir`. It puts the pinned Tapir
-2.0.0 into Archicad's Add-Ons folder, checked by sha256, and never replaces an
+2.2.0 into Archicad's Add-Ons folder, checked by sha256, and never replaces an
 existing one unless told to. Restart Archicad afterwards.
 
-Intel Macs, a hand-written Claude Desktop config, ChatGPT, Codex and all the
-settings: [Install](docs/install.md).
+Intel Macs, a hand-written Claude Desktop config, ChatGPT on the web and all
+the settings: [Install](docs/install.md).
 
 ## Check it works
 
@@ -93,7 +101,9 @@ Rules are YAML files in a folder you point the server at (the extension's
   severity: error
 ```
 
-Eight rule types are built in, and custom checks go in Python beside the YAML. Keep
+Ten rule types are built in, among them duplicate values (`unique-value`, such as
+repeated Element IDs) and naming schemes (`value-pattern`), and custom checks go in
+Python beside the YAML. Keep
 real office standards outside this repository. See [Writing rules](docs/rules.md).
 
 ## Docs

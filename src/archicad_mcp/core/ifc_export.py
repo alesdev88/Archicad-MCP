@@ -19,6 +19,7 @@ from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core.editability import active_window
+from archicad_mcp.core.save import _mtime
 from archicad_mcp.extract import get_selected_element_ids
 
 SCOPES = ("EntireProject", "VisibleElementsOnAllStories", "AllElementsOnCurrentStory",
@@ -65,13 +66,6 @@ def _translator(names: list[str], preview: str | None,
 
 def _scope(wanted: str) -> str | None:
     return next((s for s in SCOPES if s.casefold() == wanted.strip().casefold()), None)
-
-
-def _mtime(path: Path) -> int | None:
-    try:
-        return path.stat().st_mtime_ns
-    except OSError:
-        return None
 
 
 def export_ifc(conn: ArchicadConnection, path: str, translator: str | None = None,

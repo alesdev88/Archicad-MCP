@@ -30,18 +30,71 @@ def test_tapir_commands_have_resolved_schemas():
     assert "$ref" not in sample, "all $ref pointers must be resolved"
 
 
+def test_an_exclusive_bound_is_exclusive_of_its_own_limit():
+    # Tapir 2.0.2 writes exclusive bounds the draft-4 way, "minimum": 0 with
+    # "exclusiveMinimum": true. A current validator reads that true as the number
+    # 1, so a 0.2 m wall was refused as "less than or equal to the minimum of True".
+    item = build_registry()["CreateWalls"].input_schema["properties"]["wallsData"]["items"]
+    thickness = item["properties"]["thickness"]
+    validator = jsonschema.validators.validator_for(thickness)(thickness)
+    assert validator.is_valid(0.2)
+    assert not validator.is_valid(0)
+    assert not validator.is_valid(-0.1)
+
+
+def test_no_schema_keeps_a_boolean_exclusive_bound():
+    sample = json.dumps([c.input_schema for c in build_registry().values()])
+    left = sample.count('"exclusiveMinimum": true') + sample.count('"exclusiveMaximum": true')
+    assert left == 0
+
+
+@pytest.mark.parametrize("draft4, current", [
+    ({"minimum": 0, "exclusiveMinimum": True}, {"exclusiveMinimum": 0}),
+    ({"maximum": 1, "exclusiveMaximum": True}, {"exclusiveMaximum": 1}),
+    ({"minimum": 0, "exclusiveMinimum": False}, {"minimum": 0}),
+    ({"exclusiveMinimum": 0}, {"exclusiveMinimum": 0}),
+    ({"properties": {"exclusiveMinimum": {"type": "boolean"}}},
+     {"properties": {"exclusiveMinimum": {"type": "boolean"}}}),
+    # Tapir 2.2.0 writes an excluded bound as the bound plus "not" that value.
+    ({"type": "number", "minimum": 0.0, "not": {"enum": [0.0]}},
+     {"type": "number", "exclusiveMinimum": 0.0}),
+    ({"minimum": 0.0, "maximum": 180.0, "not": {"enum": [0.0, 180.0]}},
+     {"exclusiveMinimum": 0.0, "exclusiveMaximum": 180.0}),
+    ({"minimum": 0.0, "maximum": 6.28, "not": {"enum": [0.0]}},
+     {"exclusiveMinimum": 0.0, "maximum": 6.28}),
+    # A "not" that excludes anything else is kept as it is.
+    ({"minimum": 0, "not": {"enum": [0, 5]}}, {"exclusiveMinimum": 0, "not": {"enum": [5]}}),
+    ({"minimum": 0, "not": {"enum": ["0"]}}, {"minimum": 0, "not": {"enum": ["0"]}}),
+    ({"minimum": 0, "not": {"type": "integer"}}, {"minimum": 0, "not": {"type": "integer"}}),
+    ({"properties": {"minimum": {"type": "number"}, "not": {"enum": [0]}}},
+     {"properties": {"minimum": {"type": "number"}, "not": {"enum": [0]}}}),
+])
+def test_draft4_exclusive_bounds_become_numbers(draft4, current):
+    from archicad_mcp.gateway.registry import numeric_exclusive_bounds
+    assert numeric_exclusive_bounds(draft4) == current
+
+
+def test_no_schema_excludes_its_own_bound_with_not():
+    """An excluded bound reads as one: a refusal says 'minimum', not 'should not be
+    valid under {'enum': [0.0]}'."""
+    def bounds_by_not(schema):
+        if isinstance(schema, list):
+            return sum(bounds_by_not(s) for s in schema)
+        if not isinstance(schema, dict):
+            return 0
+        own = schema.get("not")
+        hit = isinstance(own, dict) and any(
+            schema.get(b) in (own.get("enum") or []) for b in ("minimum", "maximum")
+            if isinstance(schema.get(b), (int, float)))
+        return int(hit) + sum(bounds_by_not(v) for v in schema.values())
+    assert bounds_by_not([c.input_schema for c in build_registry().values()]) == 0
+
+
 def test_local_overlay_commands_are_registered():
     registry = build_registry()
     assert "CreateRailings" in registry
     assert registry["CreateRailings"].access == "write"
     assert registry["GetStairBoundaries"].access == "read"
-
-
-def test_local_overlay_commands_carry_a_schema():
-    registry = build_registry()
-    schema = registry["CreateRailings"].input_schema
-    assert schema is not None
-    assert "railingsData" in schema["properties"]
 
 
 def test_get_stair_boundaries_schema_accepts_the_addons_payload_shape():

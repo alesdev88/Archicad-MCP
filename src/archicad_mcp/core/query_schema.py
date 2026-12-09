@@ -12,25 +12,21 @@ criteria without pydantic or the gateway definitions in the way.
 """
 from __future__ import annotations
 
-import json
-import re
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from archicad_mcp.criteria import OPERATORS
+from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json
 
-_DEFINITIONS = Path(__file__).parent.parent / "gateway" / "definitions" / "common_schema_definitions.js"
+_DEFINITIONS = DEFINITIONS_DIR / "common_schema_definitions.js"
 
 
 @lru_cache(maxsize=1)
 def element_type_names() -> tuple[str, ...]:
     """Archicad element type names from the bundled schema, 'all' first."""
-    text = _DEFINITIONS.read_text(encoding="utf-8")
-    text = re.sub(r"^\s*(?:var|const|let)\s+\w+\s*=\s*", "", text, count=1).rstrip("; \n")
-    names = json.loads(text)["ElementType"]["enum"]
+    names = _load_js_json(_DEFINITIONS, "gSchemaDefinitions")["ElementType"]["enum"]
     return ("all", *names)
 
 
@@ -58,7 +54,8 @@ class ComparisonSpec(BaseModel):
         "is_not_user_undefined, available, not_available."))
     value: Value | None = Field(default=None, description=(
         "The value for a binary operator. Numeric values in SI base units: m, "
-        "m2, m3, radian (3000 mm -> 3). Enum values are their display text. "
+        "m2, m3, radian (3000 mm -> 3). An option compares as its non-localized "
+        "value where Archicad has one, else its display text. "
         "Story values are integers. Classification values are item IDs ('Wall') "
         "or GUIDs."))
 

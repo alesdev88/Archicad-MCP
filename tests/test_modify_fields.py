@@ -6,6 +6,7 @@ same at 1.7.1) on 19.10.2026; see docs/superpowers/specs/2026-10-19-modify-eleme
 import pytest
 
 from archicad_mcp.core.modify_fields import (
+    ELEMENT_ANSWERS,
     TYPE_COMMANDS,
     absolute_z,
     allowed_fields,
@@ -40,8 +41,68 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
     assert set(TYPE_COMMANDS) == {"Wall", "Beam", "Slab", "Column", "Window", "Door",
                                   "Morph", "Roof", "Mesh", "Object", "Lamp", "Text", "Label",
                                   "Stair", "Railing", "CutPlane", "Elevation", "Detail",
-                                  "Worksheet"}
+                                  "Worksheet", "Hatch", "PolyLine", "AngleDimension",
+                                  "RadialDimension", "CurtainWallPanel", "Picture",
+                                  "CurtainWall"}
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
+
+
+def test_a_panel_takes_only_its_class():
+    assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
+    assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
+
+
+CW = D["CW-1"]                            # frame classes 4 and 5, panel classes 1 and 2
+CLASSES = "ModifyCurtainWallClasses"
+
+
+def test_a_curtain_wall_takes_only_its_class_lists():
+    assert TYPE_COMMANDS["CurtainWall"] == CLASSES
+    assert allowed_fields(CLASSES) == {"frameClasses", "panelClasses"}
+    assert "elementId" not in item_schema(CLASSES).get("required", [])
+
+
+@pytest.mark.parametrize("field", ["thickness", "height", "frames", "panels"])
+def test_a_curtain_walls_other_fields_go_through_modify_curtain_walls(field):
+    assert refusal(CLASSES, field, {field: 1}, CW, (2, 2, 0)) == (
+        "modify_elements changes a curtain wall's frameClasses and panelClasses only; send "
+        "its other settings with execute_write_api_command (ModifyCurtainWalls)")
+
+
+@pytest.mark.parametrize("field", ["frameClasses", "panelClasses"])
+def test_curtain_wall_classes_are_refused_before_tapir_2_2_0(field):
+    assert refusal(CLASSES, field, {field: []}, CW, (2, 1, 0)) == (
+        "ModifyCurtainWallClasses arrived in Tapir 2.2.0, and this Archicad has 2.1.0; "
+        "install_tapir updates it")
+    assert refusal(CLASSES, field, {field: []}, CW, (2, 2, 0)) is None
+
+
+def test_curtain_wall_classes_are_read_by_class():
+    frames = current_value(CLASSES, "frameClasses", CW)
+    assert list(frames) == ["4 (Mullion 60)", "5 (Transom 50)"]
+    assert frames["4 (Mullion 60)"]["frameContour"]["a1"] == 0.03
+    assert list(current_value(CLASSES, "panelClasses", CW)) == ["1 (Glass)", "2 (Spandrel)"]
+    assert current_value(CLASSES, "panelClasses", {"details": {}}) is None
+    assert compared(CLASSES, "frameClasses") and compared(CLASSES, "panelClasses")
+
+
+def test_a_class_change_warns_that_the_whole_class_takes_it():
+    assert side_effects(CLASSES, {"frameClasses": [], "panelClasses": []}, CW) == [
+        "every frame of a changed frame class in this curtain wall takes the new values; "
+        "a frame customized apart from its class keeps its own",
+        "every panel of a changed panel class in this curtain wall takes the new values; "
+        "a panel customized apart from its class keeps its own"]
+    assert len(side_effects(CLASSES, {"panelClasses": []}, CW)) == 1
+
+
+def test_a_picture_takes_its_settings_and_answers_elements():
+    assert allowed_fields("ModifyPictures") == {"position", "anchorPoint", "width", "height",
+                                                "angle", "mirrored", "transparent", "name"}
+    assert ELEMENT_ANSWERS == {"ModifyPictures"}
+    picture = D["PICTURE-1"]
+    assert all(current_value("ModifyPictures", name, picture) is not None
+               for name in allowed_fields("ModifyPictures"))
+    assert all(compared("ModifyPictures", name) for name in allowed_fields("ModifyPictures"))
 
 
 def test_allowed_fields():
@@ -114,6 +175,74 @@ def test_dimensions_refused_only_on_old_tapir_with_fix_size_off():
     assert refusal("ModifyObjects", "dimensions", fields, OBJECT, NEW) is None
     fixed = {**OBJECT, "details": {**OBJECT["details"], "useFixSize": True}}
     assert refusal("ModifyObjects", "dimensions", fields, fixed, (1, 5, 10)) is None
+
+
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyBeams", "begCut", {"cutType": "Vertical"}),
+    ("ModifyBeams", "endCut", {"cutType": "Custom", "customAngle": 0.785398}),
+    ("ModifySections", "mainCoordinates", [{"x": 0, "y": 0}, {"x": 5, "y": 0}]),
+])
+def test_fields_new_in_tapir_2_1_0_are_refused_on_an_older_one(command, field, value):
+    # An older Tapir validates the item against its own schema, which lacks these,
+    # so it would refuse the element's whole change.
+    reason = refusal(command, field, {field: value}, {}, (2, 0, 2))
+    assert "2.1.0" in reason and "2.0.2" in reason
+    assert refusal(command, field, {field: value}, {}, (2, 1, 0)) is None
+
+
+_OUTLINE = [{"x": 0, "y": 0}, {"x": 4, "y": 0}, {"x": 4, "y": 0.3}, {"x": 0, "y": 0.3}]
+
+
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyColumns", "begCut", {"cutType": "Vertical"}),
+    ("ModifyColumns", "endCut", {"cutType": "Custom", "customAngle": 0.785398}),
+    ("ModifyWalls", "polygonOutline", _OUTLINE),
+])
+def test_fields_new_in_tapir_2_2_0_are_refused_on_an_older_one(command, field, value):
+    reason = refusal(command, field, {field: value}, {}, (2, 1, 0))
+    assert "2.2.0" in reason and "2.1.0" in reason
+    assert refusal(command, field, {field: value}, {}, (2, 2, 0)) is None
+
+
+def test_polygonal_wall_arcs_are_refused_on_an_older_tapir_and_need_the_outline():
+    fields = {"polygonOutline": _OUTLINE,
+              "polygonArcs": [{"begIndex": 1, "endIndex": 2, "arcAngle": 0.5}]}
+    assert "2.2.0" in refusal("ModifyWalls", "polygonArcs", fields, {}, (2, 1, 0))
+    assert refusal("ModifyWalls", "polygonArcs", fields, {}, (2, 2, 0)) is None
+    alone = {"polygonArcs": fields["polygonArcs"]}
+    # Live 07.12.2026: Tapir 2.2.0 refuses the item, where for a slab it ignores the arcs.
+    reason = refusal("ModifyWalls", "polygonArcs", alone, {}, (2, 2, 0))
+    assert "refuses polygonArcs without polygonOutline" in reason
+
+
+@pytest.mark.parametrize("command, cut", [("ModifyColumns", "Vertical"),
+                                          ("ModifyBeams", "Horizontal")])
+@pytest.mark.parametrize("field", ["begCut", "endCut"])
+def test_a_cut_archicad_turns_around_is_refused_unless_the_element_is_slanted(
+        command, cut, field):
+    # Live 07.12.2026 (AC 29, Tapir 2.2.0): Archicad made the cut the other plane, the
+    # custom cut it had was lost, and Tapir answered failure all the same.
+    upright = {"details": {"isSlanted": False}}
+    reason = refusal(command, field, {field: {"cutType": cut}}, upright, (2, 2, 0))
+    assert cut in reason and "slanted" in reason
+    slanted = {"details": {"isSlanted": True}}
+    assert refusal(command, field, {field: {"cutType": cut}}, slanted, (2, 2, 0)) is None
+    made_slanted = {field: {"cutType": cut}, "isSlanted": True}
+    assert refusal(command, field, made_slanted, upright, (2, 2, 0)) is None
+    made_upright = {field: {"cutType": cut}, "isSlanted": False}
+    assert refusal(command, field, made_upright, slanted, (2, 2, 0)) is not None
+    custom = {field: {"cutType": "Custom", "customAngle": 0.4}}
+    assert refusal(command, field, custom, upright, (2, 2, 0)) is None
+
+
+def test_a_polygonal_geometry_type_is_refused_on_an_older_tapir():
+    # The field is old; the value is new, and an older Tapir's enum refuses it.
+    fields = {"geometryType": "Polygonal", "polygonOutline": _OUTLINE}
+    reason = refusal("ModifyWalls", "geometryType", fields, {}, (2, 1, 0))
+    assert "Polygonal" in reason and "2.2.0" in reason and "2.1.0" in reason
+    assert refusal("ModifyWalls", "geometryType", fields, {}, (2, 2, 0)) is None
+    assert refusal("ModifyWalls", "geometryType", {"geometryType": "Trapezoid"}, {},
+                   (2, 1, 0)) is None
 
 
 def test_completion():
@@ -205,6 +334,11 @@ def test_summarize_and_compared():
     assert compared("ModifySlabs", "thickness")
     assert compared("ModifyObjects", "coordinates")
     assert not compared("ModifySlabs", "polygonOutline")
+    assert not compared("ModifyHatches", "coordinates")
+    assert not compared("ModifyPolylines", "arcs")
+    assert compared("ModifyHatches", "fillPenIndex")
+    assert not compared("ModifyPolylines", "lineTypeIndex")
+    assert not compared("ModifyRadialDimensions", "customText")
     assert not compared("ModifyMeshes", "sublines")
     assert not compared("ModifyDoors", "reveal")
 
@@ -245,3 +379,29 @@ def test_height_on_a_wall_linked_to_a_story_warns_that_it_unlinks_it():
     linked = dict(WALL, details=dict(WALL["details"], relativeTopStory=1))
     assert any("relativeTopStory" in w
                for w in side_effects("ModifyWalls", {"height": 3.0}, linked))
+
+
+# A hatch's RGB fill colours show in its details only while they override the pen.
+HATCH = D["HATCH-1"]
+RED = {"red": 1, "green": 0.5, "blue": 0}
+
+
+@pytest.mark.parametrize("pen, colour, words", [
+    ("fillPenIndex", "foregroundColor", "foreground colour"),
+    ("fillBackgroundPenIndex", "backgroundColor", "background colour"),
+])
+def test_a_hatch_pen_warns_that_it_switches_off_the_rgb_colour(pen, colour, words):
+    coloured = dict(HATCH, details=dict(HATCH["details"], **{colour: RED}))
+    assert side_effects("ModifyHatches", {pen: 5}, coloured) == [
+        f"switches off the hatch's RGB {words} (1, 0.5, 0); give {colour} to keep it"]
+
+
+def test_a_hatch_pen_says_nothing_when_the_colour_is_given_or_there_is_none():
+    coloured = dict(HATCH, details=dict(HATCH["details"], foregroundColor=RED,
+                                        backgroundColor=RED))
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5, "foregroundColor": RED,
+                                              "fillBackgroundPenIndex": 0,
+                                              "backgroundColor": RED}, coloured)
+    assert "foregroundColor" not in HATCH["details"]
+    assert not side_effects("ModifyHatches", {"fillPenIndex": 5,
+                                              "fillBackgroundPenIndex": 0}, HATCH)

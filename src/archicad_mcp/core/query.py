@@ -1,12 +1,15 @@
 """find_elements: criteria over the open model, evaluated in the server.
 
-Live-probed on AC 29 / Tapir 1.5.9 (2026-09-03): no official or Tapir command
-filters elements by property value server-side. Tapir's FilterElements knows
-only visibility and editability flags, and the official
-GetElementsByClassification matches one exact item. So property criteria are
-evaluated here, after reading the values, and every read goes through the
-crash-prone GetPropertyValuesOfElements. This module exists to make that read
-as small as it can be:
+Property criteria are evaluated here, after reading the values. Live-probed on
+AC 29 / Tapir 1.5.9 (2026-09-03), no official or Tapir command filtered
+elements by property value server-side: Tapir's FilterElements knew only
+visibility and editability flags, and the official GetElementsByClassification
+matches one exact item. Tapir 2.0.0 added GetElementsByCriteria, which is not
+used here: its property criteria lack starts_with, ends_with, does_not_contain
+and the classification tests, compare an option by its displayed text, and
+still read the values they compare inside Archicad. Property values come from
+the crash-prone GetPropertyValuesOfElements, and this module exists to make
+that read as small as it can be:
 
 1. Element types narrow server-side (Tapir GetElementsByType, one call per type).
 2. Story and classification comparisons are cheap reads that never touch the
@@ -24,6 +27,11 @@ as small as it can be:
 5. Values the official API refuses (2D elements, sub-elements, unsupported
    definitions) are read through Tapir 2.0.0 or newer; what nothing could read
    is reported in `not_read` and matches no operator.
+6. With Tapir's GetElementTable (2.2.0), comparisons on the Element ID and the
+   layer name are answered from its ElementID and Layer field columns instead
+   of the property read, under the same ceiling, unless an operator that tests
+   statuses needs them (see _STATUS_OPERATORS). An element the table does not
+   answer, and every element when the call fails, is read as a property.
 """
 from __future__ import annotations
 
@@ -43,17 +51,27 @@ from archicad_mcp.criteria import (
     systems_referenced,
 )
 from archicad_mcp.extract import (
+    ELEMENT_TABLE,
+    TABLE_FIELDS,
     _fetch_classifications,
     _fetch_floor_indices,
     _fetch_types,
+    check_property_ceiling,
     coverage_of,
     fetch_property_cells,
+    fetch_table_fields,
     get_all_element_ids,
     get_element_ids_of_type,
     get_selected_element_ids,
     resolve_property_ids,
     selection_coverage_of,
 )
+
+# The operators that tell a cell's statuses apart. GetElementTable answers an
+# empty string both for an element with no value and for one the property is
+# not available for, so a property one of these tests keeps the property read.
+_STATUS_OPERATORS = frozenset({"is_user_undefined", "is_not_user_undefined",
+                               "available", "not_available"})
 
 
 def _starting_sets(conn: ArchicadConnection, groups: list[CriteriaGroup],
@@ -179,8 +197,18 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
         if readable:
             by_request[frozenset(readable)].append(guid)
 
+    table_count = 0
+    requests = list(by_request.items())
+    fields = _table_fields(conn, parsed, ids) if by_request else {}
+    if fields:
+        # The table answers what these property reads would have asked, so it
+        # is held to the same ceiling, request by request, before any read.
+        for guids in by_request.values():
+            check_property_ceiling(len(guids))
+        requests, table_count = _read_table(conn, by_request, fields, cells)
+
     read_count = 0
-    for names, guids in by_request.items():
+    for names, guids in requests:
         report: dict = {}
         raw = fetch_property_cells(conn, guids, sorted(names),
                                    tapir_fallback=True, report=report)
@@ -220,6 +248,8 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
               "candidates": len(candidates),
               "property_reads": read_count,
               **(selection_coverage_of(conn) if selection_only else coverage_of(conn))}
+    if table_count:
+        result["table_reads"] = table_count
     if skipped:
         result["skipped_not_available"] = skipped
     if not_read:
@@ -227,6 +257,58 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
     if notes:
         result["notes"] = notes
     return result
+
+
+def _table_fields(conn: ArchicadConnection, groups: list[CriteriaGroup],
+                  ids: dict[str, dict]) -> dict[str, str]:
+    """Property name -> GetElementTable field, for the referenced properties
+    the table answers: the Element ID and the layer name by their API names,
+    when they resolved and no status operator tests them. {} without the
+    command, which is only asked about when such a property is referenced."""
+    comparisons = [c for g in groups for c in g.comparisons if c.kind == "property"]
+    status_tested = {c.property for c in comparisons if c.operator in _STATUS_OPERATORS}
+    referenced = {c.property for c in comparisons}
+    fields = {name: field for name, field in TABLE_FIELDS.items()
+              if name in referenced and name in ids and name not in status_tested}
+    if not fields or not conn.tapir_command_available(ELEMENT_TABLE):
+        return {}
+    return fields
+
+
+def _read_table(conn: ArchicadConnection, by_request: dict[frozenset[str], list[str]],
+                fields: dict[str, str], cells: dict[str, dict[str, Cell]],
+                ) -> tuple[list[tuple[frozenset[str], list[str]]], int]:
+    """Answer the `fields` properties from GetElementTable into `cells`.
+
+    Returns the property reads still needed, each original request regrouped by
+    what its elements still lack, and how many elements were sent to the table.
+    An element the table did not answer keeps its whole request. What is left of
+    two requests is never merged into one read, which could pass the ceiling
+    where neither did. A value is a string, as the
+    official read gives these two, and an empty one is a normal cell with no
+    usable value, as the official read gives an empty Element ID.
+    """
+    wanted = {g: names & fields.keys() for names, guids in by_request.items() for g in guids}
+    wanted = {g: names for g, names in wanted.items() if names}
+    if not wanted:
+        return list(by_request.items()), 0
+    columns = [field for name, field in fields.items()
+               if any(name in names for names in wanted.values())]
+    answered = fetch_table_fields(conn, list(wanted), columns)
+    rest: list[tuple[frozenset[str], list[str]]] = []
+    for names, guids in by_request.items():
+        left_of_request: dict[frozenset[str], list[str]] = defaultdict(list)
+        for g in guids:
+            left = names
+            row = answered.get(g)
+            if row is not None:
+                for name in wanted.get(g, ()):
+                    cells[g][name] = Cell("normal", row[fields[name]])
+                left = names - wanted.get(g, frozenset())
+            if left:
+                left_of_request[frozenset(left)].append(g)
+        rest.extend(left_of_request.items())
+    return rest, len(wanted)
 
 
 def _matches(cmp: Comparison, cell: Cell, trees: dict) -> bool:
