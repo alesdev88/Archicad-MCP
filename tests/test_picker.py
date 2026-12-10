@@ -1,7 +1,6 @@
 """With several projects open and no port, the person picks one in a form."""
 import json
 
-import pytest
 from fastmcp import Client
 
 from archicad_mcp import connection, picker
@@ -39,7 +38,8 @@ class World:
         self.cores = {REAL: _core("Real"), TEST: _core("MCP-Test")}
         for key, value in names.items():
             self.cores[int(key[1:])] = _core(value)
-        listing = lambda diagnose=True: list(self.instances)  # noqa: E731
+        def listing(diagnose=True):
+            return list(self.instances)
         monkeypatch.setattr(connection, "discover_instances", listing)
         monkeypatch.setattr(server_mod, "discover_instances", listing)
         monkeypatch.setattr(connection, "probe_port",
@@ -235,3 +235,99 @@ async def test_a_timed_out_identity_read_is_not_a_match(monkeypatch):
         world.cores[TEST].tapir_responses["GetProjectInfo"] = hang
         await _call(client)
     assert len(forms.shown) == 2
+
+
+# ---------- a lost pick is replaced only by a choice in a form ----------
+
+async def test_a_lost_pick_with_a_failed_form_does_not_move_to_the_project_left(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"), "raise")
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.only(REAL)
+        result = await _call(client)
+    assert result == {"error": picker.PICK_LOST}
+    assert "Real" not in result["error"] and "MCP-Test" not in result["error"]
+    assert world.cores[REAL].calls == []
+
+
+async def test_a_lost_pick_with_a_failed_form_names_no_project_in_verdicts_mode(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"), "raise")
+    async with Client(build_server(mode="verdicts"), elicitation_handler=forms) as client:
+        await _call(client, "get_model_summary")
+        world.only(REAL)
+        result = await _call(client, "get_model_summary")
+    assert result == {"error": picker.PICK_LOST}
+    assert world.cores[REAL].calls == []
+
+
+async def test_a_declined_re_pick_keeps_asking_instead_of_using_the_project_left(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"), "decline", pick("Real"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.only(REAL)
+        assert await _call(client) == {"error": picker.NO_PROJECT_CHOSEN}
+        assert world.cores[REAL].calls == []
+        assert _name(await _call(client)) == "Real"
+    assert len(forms.shown) == 3 and "no longer answers" in forms.shown[2].message
+
+
+async def test_a_lost_pick_outlasts_a_moment_with_no_project_open(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"), pick("Real"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.instances = [_info(TEST, None, tapir_available=False, project_open=False,
+                                 status_error="code 4001: Invalid program status")]
+        assert "refused the API request" in (await _call(client))["error"]
+        world.instances = [_info(REAL, "Real")]
+        assert _name(await _call(client)) == "Real"
+    assert len(forms.shown) == 2 and "no longer answers" in forms.shown[1].message
+
+
+async def test_a_pick_whose_identity_could_not_be_read_is_asked_plainly_again(monkeypatch):
+    from multiconn_archicad.errors import CommandTimeoutError
+    world = World(monkeypatch)
+    readable = world.cores[TEST].tapir_responses["GetProjectInfo"]
+
+    def hang(_):
+        raise CommandTimeoutError("busy")
+    world.cores[TEST].tapir_responses["GetProjectInfo"] = hang
+    forms = Forms(pick("MCP-Test"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.cores[TEST].tapir_responses["GetProjectInfo"] = readable
+        assert _name(await _call(client)) == "MCP-Test"
+        assert _name(await _call(client)) == "MCP-Test"
+    assert len(forms.shown) == 2
+    assert forms.shown[1].message.startswith("Several Archicad projects are open")
+    assert "no longer answers" not in forms.shown[1].message
+
+
+async def test_a_pick_without_tapir_remembers_the_port_alone(monkeypatch):
+    world = World(monkeypatch)
+    world.instances[1] = _info(TEST, None, tapir_available=False)
+    world.cores[TEST].official_responses["API.IsAddOnCommandAvailable"] = {"available": False}
+    forms = Forms(pick("Tapir is missing"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        first = await _call(client)
+        second = await _call(client)
+    assert "error" not in first and "error" not in second
+    assert len(forms.shown) == 1
+    assert forms.shown[0].options[1] == (
+        "Project name unknown, Tapir is missing (Archicad 29, port 19724)")
+    assert world.cores[REAL].calls == []
+
+
+async def test_list_instances_does_not_mark_a_pick_replaced_on_its_port(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.cores[TEST] = _core("Real copy")
+        world.instances[1] = _info(TEST, "Real copy")
+        listed = await _call(client, "list_instances")
+    assert not any(i.get("picked") for i in listed["instances"])
+    assert world.cores[TEST].calls == []  # the mark reads nothing from Archicad

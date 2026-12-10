@@ -170,16 +170,16 @@ def build_server(
               **_tool_meta("List Archicad instances", read_only=True, destructive=False))
     @_guarded
     def list_instances() -> dict:
-        instances = [i.to_dict() for i in discover_instances()]
+        found = discover_instances()
+        instances = [i.to_dict() for i in found]
         if mode == "verdicts":
             # Privacy: verdicts mode must never leak project info to the AI.
             for inst in instances:
                 inst["project_name"] = None
         else:
             from archicad_mcp import picker
-            picked = picker.picked_port()
-            for inst in instances:
-                if inst["port"] == picked:
+            for info, inst in zip(found, instances, strict=True):
+                if picker.is_picked(info):
                     inst["picked"] = True
         return {"instances": instances}
 
