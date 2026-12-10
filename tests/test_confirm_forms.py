@@ -1,15 +1,28 @@
 """delete, move, save, reserve, release and write commands ask in a form before they commit."""
 import json
+from pathlib import Path
 
 import pytest
 from fastmcp import Client
 
-from archicad_mcp import ask
+import archicad_mcp.tapir_install.run as tapir_run_mod
+from archicad_mcp import ask, extension_update
+from archicad_mcp.ask import Answer, Outcome
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core import mutate
 from archicad_mcp.gateway.registry import build_registry
 from archicad_mcp.server import build_server
-from tests import test_mutate, test_save_project, test_teamwork, test_teamwork_object_sets
+from archicad_mcp.tapir_install.detect import Installation
+from archicad_mcp.tapir_install.plan import Row
+from archicad_mcp.tapir_install.release import load_pinned
+from archicad_mcp.tapir_install.run import Report
+from tests import test_extension_update as ext
+from tests import (
+    test_mutate,
+    test_save_project,
+    test_teamwork,
+    test_teamwork_object_sets,
+)
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
 from tests.form_fakes import Forms
@@ -452,18 +465,6 @@ async def test_a_cancelled_form_commits_nothing(monkeypatch, tmp_path, tool):
 
 # ---------- install_tapir and update_extension ----------
 
-from pathlib import Path  # noqa: E402
-
-import archicad_mcp.tapir_install.run as tapir_run_mod  # noqa: E402
-from archicad_mcp import extension_update  # noqa: E402
-from archicad_mcp.ask import Answer, Outcome  # noqa: E402
-from archicad_mcp.tapir_install.detect import Installation  # noqa: E402
-from archicad_mcp.tapir_install.plan import Row  # noqa: E402
-from archicad_mcp.tapir_install.release import load_pinned  # noqa: E402
-from archicad_mcp.tapir_install.run import Report  # noqa: E402
-from tests import test_extension_update as ext  # noqa: E402
-
-
 def _stub_confirm(monkeypatch, outcome):
     """Replace ask.confirm; returns the messages it was shown (resolved)."""
     shown = []
@@ -553,7 +554,7 @@ async def test_install_tapir_failed_form_installs_nothing(monkeypatch):
     assert result == {"declined": True, "note": ask.FAILED_NOTE}
 
 
-def _ext_tool(monkeypatch, tmp_path, opened, client):
+def _ext_tool(monkeypatch, tmp_path, client):
     real = extension_update.run
 
     def run(**kw):
@@ -566,11 +567,11 @@ def _downloaded(requests):
     return [h for h in requests if h != "api.github.com"]
 
 
-async def test_update_extension_asks_before_downloading(monkeypatch, tmp_path, ):
+async def test_update_extension_asks_before_downloading(monkeypatch, tmp_path):
     client, requests = ext._github()
     opened = []
     monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
-    _ext_tool(monkeypatch, tmp_path, opened, client)
+    _ext_tool(monkeypatch, tmp_path, client)
     _stub_confirm(monkeypatch, Outcome.DECLINED)
     result = await _tool("update_extension", {"confirm": True})
     assert result == {"declined": True, "note": ask.DECLINED_NOTE}
@@ -578,10 +579,10 @@ async def test_update_extension_asks_before_downloading(monkeypatch, tmp_path, )
 
 
 async def test_update_extension_accepted_downloads_and_opens(monkeypatch, tmp_path):
-    client, requests = ext._github()
+    client, _ = ext._github()
     opened = []
     monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
-    _ext_tool(monkeypatch, tmp_path, opened, client)
+    _ext_tool(monkeypatch, tmp_path, client)
     shown = _stub_confirm(monkeypatch, Outcome.ACCEPTED)
     result = await _tool("update_extension", {"confirm": True})
     assert "0.13.1" in shown[0] and "0.14.0" in shown[0] and "install dialog" in shown[0]
@@ -602,18 +603,18 @@ async def test_update_extension_with_nothing_to_update_never_asks(monkeypatch, t
 
 
 async def test_update_extension_dry_run_never_asks(monkeypatch, tmp_path):
-    client, requests = ext._github()
-    _ext_tool(monkeypatch, tmp_path, [], client)
+    client, _ = ext._github()
+    _ext_tool(monkeypatch, tmp_path, client)
     shown = _stub_confirm(monkeypatch, Outcome.DECLINED)
     result = await _tool("update_extension", {})
     assert shown == [] and result["dry_run"] is True
 
 
 async def test_update_extension_unavailable_acts_as_today(monkeypatch, tmp_path):
-    client, requests = ext._github()
+    client, _ = ext._github()
     opened = []
     monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
-    _ext_tool(monkeypatch, tmp_path, opened, client)
+    _ext_tool(monkeypatch, tmp_path, client)
     _stub_confirm(monkeypatch, Outcome.UNAVAILABLE)
     result = await _tool("update_extension", {"confirm": True})
     assert result["opened"] is True and "confirmed_in_form" not in result and len(opened) == 1
@@ -621,7 +622,7 @@ async def test_update_extension_unavailable_acts_as_today(monkeypatch, tmp_path)
 
 async def test_update_extension_failed_form_downloads_nothing(monkeypatch, tmp_path):
     client, requests = ext._github()
-    _ext_tool(monkeypatch, tmp_path, [], client)
+    _ext_tool(monkeypatch, tmp_path, client)
     _stub_confirm(monkeypatch, Outcome.FAILED)
     result = await _tool("update_extension", {"confirm": True})
     assert result == {"declined": True, "note": ask.FAILED_NOTE}
