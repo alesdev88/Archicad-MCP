@@ -12,7 +12,7 @@ from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp import actions
+from archicad_mcp import actions, ask
 from archicad_mcp.ask import FormsNotice
 from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
@@ -725,12 +725,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "sent. Returns requested; moved, counted from "
                           "Archicad's per-element results; not_moved grouped by "
                           "reason with the GUIDs; and active_window when "
-                          "anything was refused up front.",
+                          "anything was refused up front." + ask.FORM_SENTENCE,
               **_tool_meta("Move elements", read_only=False, destructive=True))
     @_guarded
     def move_elements(guids: list[str], vector: dict, confirm: bool = False,
                       port: int | None = None) -> dict:
-        return _mutate.move_elements(_tapir_conn(port, "move_elements"), guids, vector, confirm)
+        return _mutate.move_elements(_tapir_conn(port, "move_elements"), guids, vector, confirm,
+                                    ask=ask.confirm)
 
     from archicad_mcp.core import modify as _modify
 
@@ -854,12 +855,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "also_deleted: what Archicad deleted with them because it "
                           "belongs to one (a wall's or slab's doors, windows and "
                           "openings, a roof's skylights, the railings on a deleted "
-                          "edge), with the GUIDs.",
+                          "edge), with the GUIDs." + ask.FORM_SENTENCE,
               **_tool_meta("Delete elements", read_only=False, destructive=True))
     @_guarded
     def delete_elements(guids: list[str], confirm: bool = False,
                         port: int | None = None) -> dict:
-        return _mutate.delete_elements(_tapir_conn(port, "delete_elements"), guids, confirm)
+        return _mutate.delete_elements(_tapir_conn(port, "delete_elements"), guids, confirm,
+                                      ask=ask.confirm)
 
     @mcp.tool(description="Return the GUIDs of the elements currently selected in "
                           "Archicad, and 'coverage': 'whole-plan' when read "
