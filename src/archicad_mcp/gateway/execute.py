@@ -7,8 +7,9 @@ import jsonschema
 
 from collections.abc import Callable
 
+from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
 from archicad_mcp.connection import ArchicadConnection
-from archicad_mcp.core.project import scrub_credentials
+from archicad_mcp.core.project import project_label, scrub_credentials
 from archicad_mcp.gateway.registry import OFFICIAL_DOCS, TAPIR_DOCS, CommandInfo
 
 
@@ -87,6 +88,17 @@ def _dispatch(conn: ArchicadConnection, info: CommandInfo, params: dict | None) 
     return scrub_credentials(conn.tapir(info.name, params))
 
 
+_PARAMS_IN_FORM = 300
+
+
+def _form_message(conn: ArchicadConnection, info: CommandInfo, params: dict | None) -> str:
+    text = json.dumps(params or {}, separators=(",", ":"), default=str)
+    if len(text) > _PARAMS_IN_FORM:
+        text = text[:_PARAMS_IN_FORM - 1] + "\u2026"
+    return (f"Run the Archicad command {info.name} ({info.group}) in "
+            f"{project_label(conn)}?\nParameters: {text}")
+
+
 def _resolve(registry: dict[str, CommandInfo], name: str,
              params: dict | str | None) -> tuple[CommandInfo | None, dict | None, dict | None]:
     """Shared prologue: coerce params, look the command up. Returns (info, params, error)."""
@@ -131,7 +143,8 @@ def execute_read_api_command(registry: dict[str, CommandInfo], connect: Connect,
 
 def execute_write_api_command(registry: dict[str, CommandInfo], connect: Connect,
                               name: str, params: dict | str | None = None,
-                              confirm: bool = False) -> dict:
+                              confirm: bool = False,
+                              ask: ConfirmStep | None = None) -> dict:
     """Run a command classified write. Refuses without confirm=true.
 
     Same gate as move_elements and delete_elements, and for a stronger reason:
@@ -150,4 +163,12 @@ def execute_write_api_command(registry: dict[str, CommandInfo], connect: Connect
                          "Re-send with confirm=true to run it.",
                 "command": name, "params": params or {}}
     schema_error = _validate(info, params)
-    return schema_error if schema_error is not None else _dispatch(connect(), info, params)
+    if schema_error is not None:
+        return schema_error
+    conn = connect()
+    answer = Answer(Outcome.UNAVAILABLE)
+    if ask is not None:
+        answer = ask(lambda: _form_message(conn, info, params))
+        if not answer.proceeds:
+            return declined_reply(answer)
+    return mark(_dispatch(conn, info, params), answer)

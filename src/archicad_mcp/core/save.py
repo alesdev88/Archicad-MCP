@@ -22,8 +22,9 @@ from pathlib import Path
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
 from archicad_mcp.connection import ArchicadConnection
-from archicad_mcp.core.project import _scrub
+from archicad_mcp.core.project import _scrub, project_label
 
 TEAMWORK_NOTE = ("On a Teamwork project this saves your local copy only. Nothing is "
                  "sent: teammates see your changes after Teamwork > Send (or Send & "
@@ -66,7 +67,15 @@ def _failure(exc: APIErrorBase, path: Path | None, show_identity: bool) -> dict:
     return {"error": text + _CAUSES}
 
 
-def save_project(conn: ArchicadConnection, confirm: bool, show_identity: bool) -> dict:
+def _form_message(conn: ArchicadConnection, teamwork: bool) -> str:
+    text = f"Save {project_label(conn)} to its own file (File > Save)?"
+    if teamwork:
+        text += " This saves your local copy only; nothing is sent to the Teamwork server."
+    return text
+
+
+def save_project(conn: ArchicadConnection, confirm: bool, show_identity: bool,
+                 ask: ConfirmStep | None = None) -> dict:
     info = conn.tapir("GetProjectInfo")
     if info.get("isUntitled"):
         return {"error": UNTITLED}
@@ -83,6 +92,10 @@ def save_project(conn: ArchicadConnection, confirm: bool, show_identity: bool) -
         out["note"] = f"{note} {TEAMWORK_NOTE}" if teamwork else note
         return out
 
+    answer = ask(lambda: _form_message(conn, teamwork)) if ask is not None else Answer(
+        Outcome.UNAVAILABLE)
+    if not answer.proceeds:
+        return declined_reply(answer)
     before = _mtime(path)
     try:
         conn.tapir("SaveProject")
@@ -102,4 +115,4 @@ def save_project(conn: ArchicadConnection, confirm: bool, show_identity: bool) -
                            "did not change, although Archicad rewrites the file on every "
                            "save. Treat the work as unsaved until it is checked in "
                            "Archicad.")
-    return out
+    return mark(out, answer)

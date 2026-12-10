@@ -51,7 +51,16 @@ from dataclasses import dataclass, field
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp.ask import (
+    Answer,
+    ConfirmStep,
+    Outcome,
+    declined_reply,
+    forms_available,
+    mark,
+)
 from archicad_mcp.connection import ArchicadConnection
+from archicad_mcp.core.project import project_label
 from archicad_mcp.extract import _fetch_types, element_payload, get_all_element_ids
 from archicad_mcp.tapir_requirements import _key, installed_version
 
@@ -430,23 +439,70 @@ def _set_gate(conn: ArchicadConnection, guids, object_sets, tool: str) -> dict |
     return None
 
 
+def _sets_with(result: dict, outcome: str) -> list[str]:
+    return [e["set"] for e in result.get("object_sets", []) if e.get("outcome") == outcome]
+
+
+def _form_text(verb: str, elements: int, sets: list[str], label: str) -> str:
+    parts = ([f"{elements} element(s)"] if elements else [])
+    if sets:
+        parts.append(f"the sets {', '.join(sets)}")
+    return f"{verb} {' and '.join(parts)} in {label}?"
+
+
+def _reserve_message(conn: ArchicadConnection, preview: dict) -> str:
+    text = _form_text("Reserve", len(preview.get("would_attempt", [])),
+                      _sets_with(preview, "would_reserve"), project_label(conn))
+    text += " Teammates cannot edit them until you release them."
+    held = preview.get("held_by_others", [])
+    return f"{text} {len(held)} are held by others." if held else text
+
+
+def _release_message(conn: ArchicadConnection, preview: dict) -> str:
+    sets = _sets_with(preview, "would_release")
+    text = _form_text("Release", len(preview.get("would_release", [])), sets,
+                      project_label(conn))
+    return f"{text} {_SET_RELEASE_NOTE}" if sets else text
+
+
 def reserve_elements(conn: ArchicadConnection, guids: list[str] | None,
-                     confirm: bool = False, object_sets: list[str] | None = None) -> dict:
+                     confirm: bool = False, object_sets: list[str] | None = None,
+                     ask: ConfirmStep | None = None) -> dict:
+    answer = Answer(Outcome.UNAVAILABLE)
+    # The preview reads Teamwork state, so it runs only when a form will be shown.
+    if confirm and ask is not None and forms_available():
+        preview = reserve_elements(conn, guids, False, object_sets)
+        if "error" in preview:
+            return preview
+        if preview.get("would_attempt") or _sets_with(preview, "would_reserve"):
+            answer = ask(lambda: _reserve_message(conn, preview))
+            if not answer.proceeds:
+                return declined_reply(answer)
     if (err := _set_gate(conn, guids, object_sets, "reserve_elements")) is not None:
         return err
     result = _reserve_guids(conn, guids, confirm) if guids else {"dry_run": not confirm}
     if "error" in result or not object_sets:
-        return result
+        return mark(result, answer)
     result["object_sets"] = _reserve_sets(conn, object_sets, confirm)
-    return result if confirm else _with_note(result, _SET_RESERVE_NOTE)
+    return mark(result if confirm else _with_note(result, _SET_RESERVE_NOTE), answer)
 
 
 def release_elements(conn: ArchicadConnection, guids: list[str] | None,
-                     confirm: bool = False, object_sets: list[str] | None = None) -> dict:
+                     confirm: bool = False, object_sets: list[str] | None = None,
+                     ask: ConfirmStep | None = None) -> dict:
+    answer = Answer(Outcome.UNAVAILABLE)
+    if confirm and ask is not None and forms_available():
+        preview = release_elements(conn, guids, False, object_sets)
+        if "error" in preview:
+            return preview
+        if preview.get("would_release") or _sets_with(preview, "would_release"):
+            answer = ask(lambda: _release_message(conn, preview))
+            if not answer.proceeds:
+                return declined_reply(answer)
     if (err := _set_gate(conn, guids, object_sets, "release_elements")) is not None:
         return err
     result = _release_guids(conn, guids, confirm) if guids else {"dry_run": not confirm}
     if "error" in result or not object_sets:
-        return result
+        return mark(result, answer)
     result["object_sets"] = _release_sets(conn, object_sets, confirm)
-    return _with_note(result, _SET_RELEASE_NOTE)
+    return mark(_with_note(result, _SET_RELEASE_NOTE), answer)
