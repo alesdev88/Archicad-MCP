@@ -400,3 +400,181 @@ async def test_a_cancelled_form_commits_nothing(monkeypatch, tmp_path, tool):
     result = await _run(monkeypatch, conn, name, args, Forms("cancel"))
     assert result == {"declined": True, "note": ask.DECLINED_NOTE}
     assert commit not in _sent(conn)
+
+
+# ---------- install_tapir and update_extension ----------
+
+from pathlib import Path  # noqa: E402
+
+import archicad_mcp.tapir_install.run as tapir_run_mod  # noqa: E402
+from archicad_mcp import extension_update  # noqa: E402
+from archicad_mcp.ask import Answer, Outcome  # noqa: E402
+from archicad_mcp.tapir_install.detect import Installation  # noqa: E402
+from archicad_mcp.tapir_install.plan import Row  # noqa: E402
+from archicad_mcp.tapir_install.release import load_pinned  # noqa: E402
+from archicad_mcp.tapir_install.run import Report  # noqa: E402
+from tests import test_extension_update as ext  # noqa: E402
+
+
+def _stub_confirm(monkeypatch, outcome):
+    """Replace ask.confirm; returns the messages it was shown (resolved)."""
+    shown = []
+
+    def stub(message):
+        shown.append(message() if callable(message) else message)
+        return Answer(outcome)
+    monkeypatch.setattr(ask, "confirm", stub)
+    return shown
+
+
+def _row(version, action):
+    return Row(Installation(version, Path("/x"), Path(f"/x/AC{version}/Add-Ons")), None, [], {},
+               "state", action, True)
+
+
+def _fake_tapir_run(monkeypatch, rows):
+    """A run that offers rows to confirm_rows and records what it gets back."""
+    got = {}
+
+    def fake_run(**kw):
+        got.update(kw)
+        callback = kw.get("confirm_rows")
+        # The real run only asks when some row has something to do.
+        if callback is not None and any(r.action in ("install", "replace") for r in rows):
+            got["picked"] = callback(rows)
+        return Report(load_pinned(), rows, [], kw["dry_run"])
+    monkeypatch.setattr(tapir_run_mod, "run", fake_run)
+    return got
+
+
+async def _tool(tool, args):
+    async with Client(build_server(mode="full")) as client:
+        result = await client.call_tool(tool, args)
+    return json.loads(result.content[0].text)
+
+
+async def test_install_tapir_form_lists_each_install(monkeypatch):
+    rows = [_row(28, "install"), _row(29, "replace"), _row(27, "skip")]
+    got = _fake_tapir_run(monkeypatch, rows)
+    shown = _stub_confirm(monkeypatch, Outcome.ACCEPTED)
+    result = await _tool("install_tapir", {"confirm": True})
+    message = shown[0]
+    assert load_pinned().version in message
+    assert "Archicad 28" in message and "Archicad 29" in message
+    assert "Archicad 27" not in message
+    assert "replaces" in message and "restart" in message
+    assert got["picked"] == rows and result["confirmed_in_form"] is True
+
+
+async def test_install_tapir_declined_installs_nothing(monkeypatch):
+    got = _fake_tapir_run(monkeypatch, [_row(28, "install")])
+    _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("install_tapir", {"confirm": True})
+    assert got["picked"] == []
+    assert result == {"declined": True, "note": ask.DECLINED_NOTE}
+
+
+async def test_install_tapir_dry_run_never_asks(monkeypatch):
+    got = _fake_tapir_run(monkeypatch, [_row(28, "install")])
+    shown = _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("install_tapir", {})
+    assert shown == [] and got["confirm_rows"] is None and result["dry_run"] is True
+
+
+async def test_install_tapir_with_nothing_to_install_never_asks(monkeypatch):
+    _fake_tapir_run(monkeypatch, [_row(28, "skip")])
+    shown = _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("install_tapir", {"confirm": True})
+    assert shown == [] and "declined" not in result
+
+
+async def test_install_tapir_unavailable_acts_as_today(monkeypatch):
+    rows = [_row(28, "install")]
+    got = _fake_tapir_run(monkeypatch, rows)
+    _stub_confirm(monkeypatch, Outcome.UNAVAILABLE)
+    result = await _tool("install_tapir", {"confirm": True})
+    assert got["picked"] == rows and "declined" not in result
+    assert "confirmed_in_form" not in result
+
+
+async def test_install_tapir_failed_form_installs_nothing(monkeypatch):
+    got = _fake_tapir_run(monkeypatch, [_row(28, "install")])
+    _stub_confirm(monkeypatch, Outcome.FAILED)
+    result = await _tool("install_tapir", {"confirm": True})
+    assert got["picked"] == []
+    assert result == {"declined": True, "note": ask.FAILED_NOTE}
+
+
+def _ext_tool(monkeypatch, tmp_path, opened, client):
+    real = extension_update.run
+
+    def run(**kw):
+        return real(prefix=ext._runtime(tmp_path), client=client, platform="darwin",
+                    folder=tmp_path / "update", **kw)
+    monkeypatch.setattr(extension_update, "run", run)
+
+
+def _downloaded(requests):
+    return [h for h in requests if h != "api.github.com"]
+
+
+async def test_update_extension_asks_before_downloading(monkeypatch, tmp_path, ):
+    client, requests = ext._github()
+    opened = []
+    monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
+    _ext_tool(monkeypatch, tmp_path, opened, client)
+    _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("update_extension", {"confirm": True})
+    assert result == {"declined": True, "note": ask.DECLINED_NOTE}
+    assert _downloaded(requests) == [] and opened == []
+
+
+async def test_update_extension_accepted_downloads_and_opens(monkeypatch, tmp_path):
+    client, requests = ext._github()
+    opened = []
+    monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
+    _ext_tool(monkeypatch, tmp_path, opened, client)
+    shown = _stub_confirm(monkeypatch, Outcome.ACCEPTED)
+    result = await _tool("update_extension", {"confirm": True})
+    assert "0.13.1" in shown[0] and "0.14.0" in shown[0] and "install dialog" in shown[0]
+    assert result["confirmed_in_form"] is True and result["opened"] is True
+    assert len(opened) == 1
+
+
+async def test_update_extension_with_nothing_to_update_never_asks(monkeypatch, tmp_path):
+    client, _ = ext._github()
+    monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: None)
+    real = extension_update.run
+    monkeypatch.setattr(extension_update, "run", lambda **kw: real(
+        prefix=ext._runtime(tmp_path, "0.14.0"), client=client, platform="darwin",
+        folder=tmp_path / "update", **kw))
+    shown = _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("update_extension", {"confirm": True})
+    assert shown == [] and result["next_step"] == "Nothing to update."
+
+
+async def test_update_extension_dry_run_never_asks(monkeypatch, tmp_path):
+    client, requests = ext._github()
+    _ext_tool(monkeypatch, tmp_path, [], client)
+    shown = _stub_confirm(monkeypatch, Outcome.DECLINED)
+    result = await _tool("update_extension", {})
+    assert shown == [] and result["dry_run"] is True
+
+
+async def test_update_extension_unavailable_acts_as_today(monkeypatch, tmp_path):
+    client, requests = ext._github()
+    opened = []
+    monkeypatch.setattr(extension_update, "open_bundle", lambda p, pl: opened.append(p))
+    _ext_tool(monkeypatch, tmp_path, opened, client)
+    _stub_confirm(monkeypatch, Outcome.UNAVAILABLE)
+    result = await _tool("update_extension", {"confirm": True})
+    assert result["opened"] is True and "confirmed_in_form" not in result and len(opened) == 1
+
+
+async def test_update_extension_failed_form_downloads_nothing(monkeypatch, tmp_path):
+    client, requests = ext._github()
+    _ext_tool(monkeypatch, tmp_path, [], client)
+    _stub_confirm(monkeypatch, Outcome.FAILED)
+    result = await _tool("update_extension", {"confirm": True})
+    assert result == {"declined": True, "note": ask.FAILED_NOTE}
+    assert _downloaded(requests) == []

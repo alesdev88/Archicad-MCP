@@ -1267,22 +1267,40 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "commands when replaced. archicad_version limits it to one version. On macOS "
         "a protected Add-Ons folder brings up the system password dialog; on "
         "Windows it returns the command to run from an administrator terminal. "
-        "Archicad must be restarted afterwards. Needs no running Archicad."),
+        "Archicad must be restarted afterwards. Needs no running Archicad."
+        + ask.FORM_SENTENCE),
         **_tool_meta("Install the Tapir add-on", read_only=False, destructive=True))
     def install_tapir(archicad_version: int | None = None, replace_existing: bool = False,
                       confirm: bool = False) -> dict:
         from archicad_mcp.tapir_install import InstallError
         from archicad_mcp.tapir_install import run as _tapir_run
+        from archicad_mcp.tapir_install.release import load_pinned
+        answers: list[ask.Answer] = []
+
+        def confirm_rows(rows):
+            def message() -> str:
+                lines = [f"Install Tapir {load_pinned().version}?"]
+                lines += [f"Archicad {r.inst.version}: {r.inst.add_ons} ("
+                          f"{'replaces the Tapir there' if r.action == 'replace' else 'new install'})"
+                          for r in rows if r.action in ("install", "replace")]
+                lines.append("Archicad needs a restart to load it.")
+                return "\n".join(lines)
+            answers.append(ask.confirm(message))
+            return rows if answers[-1].proceeds else []
+
         try:
             report = _tapir_run.run(
                 versions={archicad_version} if archicad_version else None,
-                replace=replace_existing, dry_run=not confirm)
+                replace=replace_existing, dry_run=not confirm,
+                confirm_rows=confirm_rows if confirm else None)
         except InstallError as exc:
             return {"error": str(exc)}
+        if answers and not answers[-1].proceeds:
+            return ask.declined_reply(answers[-1])
         result = report.to_dict()
         result["restart_required"] = [o.version for o in report.outcomes if o.installed]
         result["backups"] = [str(o.backup) for o in report.outcomes if o.backup]
-        return result
+        return ask.mark(result, answers[-1]) if answers else result
 
     @mcp.tool(description=(
         "Update this extension to the newest release. Dry run by default: it compares "
@@ -1293,13 +1311,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "server runs in, named in opened_in. Never downgrades. Reaches GitHub only when "
         "called, checking its certificate against the system's certificate store. A "
         "server not installed as a Claude Desktop bundle gets the upgrade command "
-        "instead. Needs no running Archicad."),
+        "instead. Needs no running Archicad." + ask.FORM_SENTENCE),
         **_tool_meta("Update this extension", read_only=False, destructive=True))
     def update_extension(confirm: bool = False) -> dict:
         from archicad_mcp import extension_update as _extension_update
         from archicad_mcp.tapir_install import InstallError
         try:
-            return _extension_update.run(confirm=confirm)
+            return _extension_update.run(confirm=confirm, ask=ask.confirm)
         except InstallError as exc:
             return {"error": str(exc)}
 
