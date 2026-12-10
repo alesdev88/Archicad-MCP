@@ -12,7 +12,7 @@ from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp import actions, ask
+from archicad_mcp import actions, ask, save_first
 from archicad_mcp.ask import FormsNotice
 from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
@@ -45,8 +45,9 @@ from archicad_mcp.tapir_requirements import tapir_refusal
 # instead of leaking a protocol-level ToolError. ArchicadUnavailableError is
 # raised by the connection layer (nothing answering); APIErrorBase is the shared
 # base of every multiconn error raised *during* a command (StandardAPIError,
-# TapirCommandError, timeouts, connection drops, ...).
-_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase)
+# TapirCommandError, timeouts, connection drops, ...). PropertyReadStopped is a
+# property read the person cancelled in the save form, or whose save failed.
+_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase, save_first.PropertyReadStopped)
 
 
 def _tool_error(exc: Exception) -> dict:
@@ -286,8 +287,11 @@ def build_server(
     def save_project(confirm: bool = False, port: int | None = None) -> dict:
         conn = require_tapir(get_connection(port if port is not None else default_port),
                              "save_project")
-        return _save.save_project(conn, confirm, show_identity=(mode == "full"),
-                                  ask=ask.confirm)
+        result = _save.save_project(conn, confirm, show_identity=(mode == "full"),
+                                    ask=ask.confirm)
+        if result.get("saved"):
+            save_first.remember_saved(conn)
+        return result
 
     @mcp.tool(description="Create an Archicad issue from a rule's failures and attach "
                           "the failing elements (requires Tapir add-on).",
@@ -567,7 +571,11 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,
                         database: dict | None = None, port: int | None = None) -> dict:
-        return _create.create_elements(_conn(port), element_type, items, dry_run,
+        conn = _conn(port)
+        if not dry_run and items:
+            # The Element ID read comes after the create, where the hook never asks.
+            save_first.ensure(conn)
+        return _create.create_elements(conn, element_type, items, dry_run,
                                        records=records, database=database)
 
     from archicad_mcp.core import swept_beam as _swept

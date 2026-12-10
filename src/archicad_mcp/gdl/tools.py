@@ -19,6 +19,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+from archicad_mcp import save_first
 from archicad_mcp.core import mutate as _mutate
 from archicad_mcp.gdl import config as cfg_mod
 from archicad_mcp.gdl import deploy as deploy_mod
@@ -271,6 +272,11 @@ def _deploy_object(ws: Workspace, conn, name: str, place: tuple[float, float],
             f"No such library part in the GDL workspace: {name}.gsm. Build it "
             "first with build_gdl_object.")
     _refuse_what_cannot_run(conn, embed, link_workspace, replace_embedded)
+    if not keep:
+        # Deleting the probe again checks its lock, a property read (only when
+        # IsEditable refuses it for a reason no layer or hotlink names) that
+        # comes after the writes below, where the hook never asks.
+        save_first.ensure(conn)
 
     linked = deploy_mod.link_library_folder(conn, ws.root) if link_workspace else None
     embedded = None

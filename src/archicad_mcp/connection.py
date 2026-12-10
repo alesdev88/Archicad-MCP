@@ -77,8 +77,24 @@ class ArchicadConnection:
         self._command_availability: dict[str, bool] = {}
         self._archicad_version: int | None = None
         self._version_known = False
+        # save_first: the save offer was settled for this connection, and a
+        # command classified write was sent on it (after which it never asks).
+        self.save_checked = False
+        self.wrote = False
+
+    def _before_command(self, command: str) -> None:
+        """Offer the save before a property value read; note a write being sent."""
+        from archicad_mcp import save_first  # imports this module
+        from archicad_mcp.gateway.registry import classify_access
+        if command.split(".")[-1] in save_first.PROPERTY_VALUE_READS:
+            if not (self.save_checked or self.wrote):
+                save_first.ensure(self)
+        elif classify_access(command) == "write":
+            # Before sending: a write that fails may still have acted.
+            self.wrote = True
 
     def official(self, command: str, parameters: dict | None = None) -> dict:
+        self._before_command(command)
         return self._core.post_command(command, parameters, timeout=self.timeout)
 
     def tapir_available(self) -> bool:
@@ -137,6 +153,7 @@ class ArchicadConnection:
     def tapir(self, command: str, parameters: dict | None = None) -> dict:
         if not self.tapir_available():
             raise ArchicadUnavailableError(tapir_missing_message(self, f"'{command}'"))
+        self._before_command(command)
         return self._core.post_tapir_command(command, parameters, timeout=self.timeout)
 
 

@@ -55,7 +55,11 @@ def project_identity(conn: ArchicadConnection) -> dict | None:
     """
     if not conn.tapir_available():
         return None
-    info = conn.tapir("GetProjectInfo")
+    return identity_of(conn.tapir("GetProjectInfo"))
+
+
+def identity_of(info: dict) -> dict:
+    """project_identity() from a GetProjectInfo answer already read."""
     location = info.get("projectLocation") or info.get("projectPath")
     if isinstance(location, str):
         location = _scrub(location).split("?", 1)[0]

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp import save_first
 from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
 from archicad_mcp.connection import ArchicadUnavailableError
 from archicad_mcp.core.element_data import (
@@ -111,6 +112,9 @@ def apply_changeset(store: ChangesetStore, changeset_id: str, confirm: bool,
             return {"error": f"The project open on port {cs.port} is not the one "
                              f"this changeset was planned against: {change}. "
                              "Nothing was written."}
+    # The readback after the writes is a property read, and the hook never
+    # asks once something is written: offer the save first, before the form.
+    save_first.ensure(conn)
     answer = (ask(lambda: _form_message(changeset_id, cs, conn))
               if ask is not None else Answer(Outcome.UNAVAILABLE))
     if not answer.proceeds:

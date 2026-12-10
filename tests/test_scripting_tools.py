@@ -7,6 +7,7 @@ from fastmcp import Client
 import archicad_mcp.scripting.tools as tools_mod
 from archicad_mcp import ask
 from archicad_mcp.connection import ArchicadConnection, InstanceInfo
+from archicad_mcp.save_first import READ_WITHOUT_SAVING
 from archicad_mcp.server import (
     build_server,
     check_script_transport,
@@ -15,7 +16,7 @@ from archicad_mcp.server import (
 )
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
-from tests.form_fakes import Forms
+from tests.form_fakes import Forms, pick
 
 
 async def _names(**kwargs):
@@ -216,6 +217,15 @@ def test_a_result_note_is_passed_through(wired):
 
 # ---------- apply_changeset asks in a form before it writes ----------
 
+# The replays report Archicad 29, so run_script first offers a save (save_first);
+# reading without saving is remembered for the session, and apply does not ask again.
+SKIP_SAVE = pick(READ_WITHOUT_SAVING)
+
+
+def _offered_save(shown) -> bool:
+    return shown.options is not None and READ_WITHOUT_SAVING in shown.options
+
+
 async def _plan_and_apply(wired, monkeypatch, forms, applies=1, *, other=None,
                           build=None):
     """Plan one changeset, apply it `applies` times; returns (results, written, cs_id)."""
@@ -248,18 +258,19 @@ async def _plan_and_apply(wired, monkeypatch, forms, applies=1, *, other=None,
 
 
 async def test_apply_accepted_in_the_form_applies(wired, monkeypatch):
-    forms = Forms("accept")
+    forms = Forms(SKIP_SAVE, "accept")
     (done,), written, cs_id, _ = await _plan_and_apply(wired, monkeypatch, forms)
     assert done["applied"] == 2 and done["confirmed_in_form"] is True
     assert len(written) == 2
-    message = forms.shown[0].message
+    assert _offered_save(forms.shown[0]) and len(forms.shown) == 2
+    message = forms.shown[1].message
     assert cs_id in message and "Test House" in message
     assert "2 property value(s) on 2 element(s)" in message
     assert "MoveElements" in message
 
 
 async def test_apply_declined_writes_nothing_and_keeps_the_changeset(wired, monkeypatch):
-    forms = Forms("decline", "accept")
+    forms = Forms(SKIP_SAVE, "decline", "accept")
     (first, second), written, _, _ = await _plan_and_apply(
         wired, monkeypatch, forms, applies=2)
     assert first == {"declined": True, "note": ask.DECLINED_NOTE}
@@ -268,25 +279,26 @@ async def test_apply_declined_writes_nothing_and_keeps_the_changeset(wired, monk
 
 
 async def test_apply_with_a_changed_project_never_asks(wired, monkeypatch):
-    forms = Forms("accept")
+    forms = Forms(SKIP_SAVE, "accept")
     other = InstanceInfo(port=19723, version=29, build=5101, project_name="Other",
                          tapir_available=True, tapir_version="1.5.9")
     (out,), written, _, _ = await _plan_and_apply(wired, monkeypatch, forms, other=other)
     assert "Nothing was written" in out["error"]
-    assert forms.shown == [] and written == []
+    # Only run_script's save offer: apply refused before any form.
+    assert [_offered_save(s) for s in forms.shown] == [True] and written == []
 
 
 async def test_apply_without_forms_applies_as_today(wired, monkeypatch):
     (done,), written, _, core = await _plan_and_apply(wired, monkeypatch, None)
     assert done["applied"] == 2 and "confirmed_in_form" not in done
     # The label is only built when a form is shown.
-    forms = Forms("accept")
+    forms = Forms(SKIP_SAVE, "accept")
     _, _, _, with_forms = await _plan_and_apply(wired, monkeypatch, forms)
     assert len(core.calls) < len(with_forms.calls)
 
 
 async def test_apply_when_the_form_fails_writes_nothing(wired, monkeypatch):
-    forms = Forms("raise", "accept")
+    forms = Forms(SKIP_SAVE, "raise", "accept")
     (first, second), written, _, _ = await _plan_and_apply(
         wired, monkeypatch, forms, applies=2)
     assert first["note"] == ask.FAILED_NOTE and "applied" not in first

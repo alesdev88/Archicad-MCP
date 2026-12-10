@@ -10,7 +10,7 @@ import math
 
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp import ask
+from archicad_mcp import ask, save_first
 from archicad_mcp.connection import (
     ArchicadConnection,
     ArchicadUnavailableError,
@@ -82,6 +82,9 @@ def execute_script(store: ChangesetStore, code: str, port: int | None,
         timeout = DEFAULT_TIMEOUT_S
     timeout = min(max(timeout, 1.0), MAX_TIMEOUT_S)
     limit = max(int(max_output_chars), 1)
+    # The child has no request context and cannot ask, so the save is offered
+    # here, for any script, once per project per session.
+    save_first.ensure(conn)
     reply = child.run_child(code, conn.port, timeout)
 
     out: dict = {}
