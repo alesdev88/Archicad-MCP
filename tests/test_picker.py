@@ -206,3 +206,32 @@ def test_option_labels():
     assert picker.option_label(_info(REAL, None, tapir_available=False)) == (
         "Project name unknown, Tapir is missing (Archicad 29, port 19723)")
     assert picker.option_label(_info(REAL, "Real")) == REAL_LABEL
+
+
+async def test_a_busy_picked_project_gives_the_busy_error_without_reading_it(monkeypatch):
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        world.instances[1] = _info(TEST, None, tapir_available=False,
+                                   status_error="timed out after 2 s on API.IsAddOnCommandAvailable")
+        calls = len(world.cores[TEST].calls)
+        result = await _call(client)
+        assert "probably busy" in result["error"] and "MCP-Test" not in result["error"]
+        assert len(world.cores[TEST].calls) == calls
+        world.instances[1] = _info(TEST, "MCP-Test")
+        assert _name(await _call(client)) == "MCP-Test"
+    assert len(forms.shown) == 1
+
+
+async def test_a_timed_out_identity_read_is_not_a_match(monkeypatch):
+    from multiconn_archicad.errors import CommandTimeoutError
+    world = World(monkeypatch)
+    forms = Forms(pick("MCP-Test"), pick("MCP-Test"))
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        await _call(client)
+        def hang(_):
+            raise CommandTimeoutError("busy")
+        world.cores[TEST].tapir_responses["GetProjectInfo"] = hang
+        await _call(client)
+    assert len(forms.shown) == 2

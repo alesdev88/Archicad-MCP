@@ -8,10 +8,10 @@ get_connection(None) behaves as it always did.
 """
 from __future__ import annotations
 
-from multiconn_archicad.errors import APIErrorBase
+from multiconn_archicad.errors import APIErrorBase, CommandTimeoutError
 
 from archicad_mcp.ask import Outcome, choose, forms_available, session_state
-from archicad_mcp.connection import (ArchicadConnection, ArchicadUnavailableError,
+from archicad_mcp.connection import (PROBE_TIMEOUT, ArchicadConnection, ArchicadUnavailableError,
                                      InstanceInfo)
 from archicad_mcp.core.project import project_identity
 
@@ -40,8 +40,8 @@ def option_label(info: InstanceInfo) -> str:
 
 def _identity_at(port: int):
     try:
-        identity = project_identity(ArchicadConnection(port))
-    except (APIErrorBase, ArchicadUnavailableError):
+        identity = project_identity(ArchicadConnection(port, timeout=PROBE_TIMEOUT))
+    except (APIErrorBase, ArchicadUnavailableError, CommandTimeoutError):
         return _Unknown()
     if identity is None:
         return None
@@ -62,8 +62,12 @@ def pick(with_project: list[InstanceInfo]) -> int | None:
     if state is None:
         return None
     lost = state.pop("pick", None)
-    if lost and lost["port"] in {i.port for i in with_project}:
-        if _identity_at(lost["port"]) == lost["identity"]:
+    here = {i.port: i for i in with_project}
+    if lost and lost["port"] in here:
+        # A busy instance answered the probe and timed out after: keep the pick
+        # and let get_connection raise today's "probably busy" error, instead
+        # of reading its identity and waiting on it.
+        if here[lost["port"]].status_error or _identity_at(lost["port"]) == lost["identity"]:
             state["pick"] = lost
             return lost["port"]
     if not with_project or (len(with_project) == 1 and not lost):
