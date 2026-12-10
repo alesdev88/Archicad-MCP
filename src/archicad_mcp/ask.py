@@ -62,10 +62,20 @@ def _context():
         return None
 
 
+def declares_forms(capabilities) -> bool:
+    """True when a client's capabilities include form elicitation.
+
+    An empty elicitation capability means form mode (clients from before URL
+    mode send it so); one that names only url does not.
+    """
+    elicitation = getattr(capabilities, "elicitation", None)
+    return elicitation is not None and (getattr(elicitation, "form", None) is not None
+                                        or getattr(elicitation, "url", None) is None)
+
+
 def _declared_forms(session) -> bool:
     params = getattr(session, "client_params", None)
-    capabilities = getattr(params, "capabilities", None)
-    return capabilities is not None and capabilities.elicitation is not None
+    return declares_forms(getattr(params, "capabilities", None))
 
 
 def forms_available() -> bool:

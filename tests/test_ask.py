@@ -1,11 +1,20 @@
+from types import SimpleNamespace
+
 import pytest
 from fastmcp import Client, FastMCP
+from mcp.types import (
+    ClientCapabilities,
+    ElicitationCapability,
+    FormElicitationCapability,
+    UrlElicitationCapability,
+)
 from multiconn_archicad.errors import TapirCommandError
 
 from archicad_mcp import ask
 from archicad_mcp.ask import Answer, Outcome
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.core.project import project_label
+from archicad_mcp.forms_notice import FormsNotice
 from archicad_mcp.server import build_server, resolve_forms
 from tests.conftest import FakeCore
 from tests.form_fakes import Forms, Shown, pick
@@ -148,6 +157,47 @@ async def test_forms_notice_says_whether_the_client_declared_forms(capsys, handl
     err = capsys.readouterr().err
     assert f"declared forms: {expected}" in err
     assert "Ask in forms: on" in err
+
+
+FORM, URL = FormElicitationCapability(), UrlElicitationCapability()
+
+
+@pytest.mark.parametrize("elicitation, expected", [
+    (None, False),
+    (ElicitationCapability(), True),  # an empty capability is form mode
+    (ElicitationCapability(form=FORM), True),
+    (ElicitationCapability(form=FORM, url=URL), True),
+    (ElicitationCapability(url=URL), False),
+])
+def test_only_form_elicitation_counts_as_forms(elicitation, expected):
+    session = SimpleNamespace(client_params=SimpleNamespace(
+        capabilities=ClientCapabilities(elicitation=elicitation)))
+    assert ask._declared_forms(session) is expected
+
+
+async def _initialize(params):
+    async def call_next(context):
+        return "initialized"
+    context = SimpleNamespace(message=SimpleNamespace(params=params), fastmcp_context=None)
+    return await FormsNotice().on_initialize(context, call_next)
+
+
+async def test_forms_notice_counts_a_url_only_client_as_without_forms(capsys):
+    params = SimpleNamespace(clientInfo=SimpleNamespace(name="c"), capabilities=(
+        ClientCapabilities(elicitation=ElicitationCapability(url=URL))))
+    assert await _initialize(params) == "initialized"
+    assert "client c declared forms: no" in capsys.readouterr().err
+
+
+class _Malformed:
+    @property
+    def capabilities(self):
+        raise RuntimeError("malformed initialize params")
+
+
+@pytest.mark.parametrize("params", [None, SimpleNamespace(clientInfo=None), _Malformed()])
+async def test_forms_notice_never_breaks_initialize(params):
+    assert await _initialize(params) == "initialized"
 
 
 @pytest.mark.parametrize("raw", [None, "", " ", "true", "1", "yes"])

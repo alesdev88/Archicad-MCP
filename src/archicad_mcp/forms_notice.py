@@ -5,9 +5,12 @@ cores, serves no MCP and must not import FastMCP for it.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 
 from fastmcp.server.middleware import Middleware
+
+from archicad_mcp.ask import declares_forms
 
 
 class FormsNotice(Middleware):
@@ -15,13 +18,15 @@ class FormsNotice(Middleware):
 
     async def on_initialize(self, context, call_next):
         result = await call_next(context)
-        params = context.message.params
-        info = getattr(params, "clientInfo", None)
-        name = getattr(info, "name", None) or "unknown"
-        declared = params.capabilities.elicitation is not None
-        server = getattr(context.fastmcp_context, "fastmcp", None)
-        setting = getattr(server, "archicad_forms", False)
-        print(f"archicad-mcp: client {name} declared forms: "
-              f"{'yes' if declared else 'no'}; Ask in forms: "
-              f"{'on' if setting else 'off'}", file=sys.stderr, flush=True)
+        # A log line must never break initialize.
+        with contextlib.suppress(Exception):
+            params = context.message.params
+            info = getattr(params, "clientInfo", None)
+            name = getattr(info, "name", None) or "unknown"
+            declared = declares_forms(getattr(params, "capabilities", None))
+            server = getattr(context.fastmcp_context, "fastmcp", None)
+            setting = getattr(server, "archicad_forms", False)
+            print(f"archicad-mcp: client {name} declared forms: "
+                  f"{'yes' if declared else 'no'}; Ask in forms: "
+                  f"{'on' if setting else 'off'}", file=sys.stderr, flush=True)
         return result
