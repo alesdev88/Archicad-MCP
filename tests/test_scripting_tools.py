@@ -290,11 +290,14 @@ async def test_apply_with_a_changed_project_never_asks(wired, monkeypatch):
 
 async def test_apply_without_forms_applies_as_today(wired, monkeypatch):
     (done,), written, _, core = await _plan_and_apply(wired, monkeypatch, None)
-    assert done["applied"] == 2 and "confirmed_in_form" not in done
-    # The label is only built when a form is shown.
-    forms = Forms(SKIP_SAVE, "accept")
-    _, _, _, with_forms = await _plan_and_apply(wired, monkeypatch, forms)
-    assert len(core.calls) < len(with_forms.calls)
+    assert done["applied"] == 2 and len(written) == 2 and "confirmed_in_form" not in done
+    # Exactly today's calls: neither the form's label (GetProductInfo and a second
+    # GetProjectInfo) nor the save offer adds one without forms.
+    assert [name for name, _ in core.calls] == [
+        "API.IsAddOnCommandAvailable", "GetProjectInfo",    # the identity check
+        "API.SetPropertyValuesOfElements", "API.GetPropertyIds",
+        "API.GetPropertyValuesOfElements",                  # the readback
+        "MoveElements"]
 
 
 async def test_apply_when_the_form_fails_writes_nothing(wired, monkeypatch):
