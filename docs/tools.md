@@ -13,6 +13,21 @@ learned-parts file) and `run_script` (it plans its writes; `apply_changeset`
 sends them). A tool that needs a newer Tapir than the one installed refuses
 before sending anything and names both versions.
 
+## Forms
+
+When the client declares forms (MCP elicitation), nine tools show a confirmation
+form after `confirm=true`: `delete_elements`, `move_elements`, `save_project`,
+`reserve_elements`, `release_elements`, `install_tapir`, `update_extension`,
+`execute_write_api_command` and `apply_changeset` (when scripts are on). The form
+says what will happen: counts, the elements skipped and why, the project. Accept
+commits and the result carries `"confirmed_in_form": true`. Decline, cancel or a
+form that fails commits nothing and returns `{"declined": true, "note": ...}`. A
+dry run gets no form. A client that does not declare forms, or the setting off
+(`--no-forms`, `ARCHICAD_MCP_FORMS=false`, the extension's **Ask in forms**),
+commits on `confirm=true` as before. The server logs one line per session saying
+what the client declared. Two more forms are not tied to `confirm`: the project
+picker and the save prompt below.
+
 Reads and writes are separate tools, and every tool declares whether it is
 read-only or destructive, so a client can run reads without asking and prompt
 for writes. The gateway splits the command catalog the same way, by command
@@ -28,8 +43,16 @@ mode too.
 `save_project` is File > Save behind `confirm=true`, for the moment before a
 property read that could crash Archicad. A refused save is explained: a project
 made in an older Archicad needs File > Save As once, as does one never saved, and
-the tool does no Save As itself. `file_updated` says whether the file on disk
+the tool does no Save As itself. Its form shows the project. `file_updated` says whether the file on disk
 changed. On a Teamwork project it saves your local copy and sends nothing.
+
+**Project picker.** With several Archicad projects open and no `port` (and no
+`--port`), a form asks which project. The choice holds for the session while the
+same project answers on that port; a different project on that port, or the
+project closing, asks again. An explicit `port` always wins. `list_instances`
+marks the remembered one with `"picked": true` (full mode). Declining returns an
+error saying no project was chosen. Without forms the error is "Multiple
+Archicad instances running", as before.
 
 `get_model_summary` counts the elements by type, and with `include_layer_story` by
 layer, story and renovation status. On Tapir 2.2.0 it asks Tapir's `GetModelSummary`:
@@ -164,7 +187,8 @@ both parts have, so changing the part takes `ChangeLibraryPartOfElements`
 through `execute_write_api_command`. A commit reports every field that changed,
 per element. `to_defaults=true` sets a tool's defaults instead. Needs Tapir 1.5.7.
 
-`move_elements` and `delete_elements` need `confirm=true`. Archicad changes only
+`move_elements` and `delete_elements` need `confirm=true`, and with forms on
+show what will move or go, the skipped elements and the vector first. Archicad changes only
 elements in the active window's database and answers success for the rest, so
 both leave out the elements it would refuse and say why; delete reads back
 afterwards what actually went. From Tapir 2.1.0 delete also lists under
@@ -301,7 +325,8 @@ file without `overwrite=true`, checks the file is there afterwards, and never
 opens or merges IFC. Needs Tapir 1.6.0. `publish` runs a Publisher set; on a Tapir
 newer than 1.8.0 an unknown name is refused with the project's sets.
 
-`reserve_elements` and `release_elements` are confirm-gated. A dry run reports
+`reserve_elements` and `release_elements` are confirm-gated, with a form showing
+the project and the element counts. A dry run reports
 unknown GUIDs, elements already in your workspace and, on a Tapir newer than
 1.8.0, who holds the rest; on older Tapir that is only learned by attempting. A
 reservation reports what was reserved, what others hold (with their names), any
@@ -337,19 +362,23 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 `execute_write_api_command` reach the whole official and Tapir command surface:
 916 commands with the Tapir 2.2.0 definitions (73 official, 843 Tapir), 400
 reads and 516 writes. The write half needs `confirm=true`, because it can reach
-`DeleteElements` and `QuitArchicad`. The
+`DeleteElements` and `QuitArchicad`; its form shows the command and its
+parameters. The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)
 shows which commands have a tool of their own.
 
 `install_tapir` is the tool form of `archicad-mcp install-tapir`
-([Install](install.md#tapir)).
+([Install](install.md#tapir)). Its form names the Tapir version and the Archicad
+versions it will install into.
 
 `update_extension` moves the Claude Desktop bundle to the newest release. A dry
 run compares the versions; `confirm=true` downloads the bundle, checks its sha256
 and opens Desktop's install dialog, on macOS in the Claude Desktop the extension
-runs in ([Install](install.md#claude-desktop-extension)).
+runs in ([Install](install.md#claude-desktop-extension)). Its form shows the
+installed and the new extension version.
 
 `run_script` and `apply_changeset` are off by default. `run_script` runs a short
 Python script next to Archicad and returns what it returns; its writes are
-planned into a changeset, which `apply_changeset` writes after `confirm=true`.
+planned into a changeset, which `apply_changeset` writes after `confirm=true`
+and, with forms on, a form that summarises the changeset.
 There is no sandbox. See [Scripting](scripting.md).

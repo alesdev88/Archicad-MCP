@@ -25,6 +25,18 @@ when an element is refused as locked (see below). **Save first:** ask the
 client to run `save_project` (it is confirm-gated, and on Teamwork it saves the
 local copy without sending).
 
+The server asks too, on Archicad 29 only. Before the first element property
+value read of each project in a session, a form offers Save, then read, or Read
+without saving, or Cancel. There is no save option for an untitled project or
+without Tapir. Cancel stops the read and the form comes again next time. A
+`save_project` that succeeded earlier counts as saved. `create_elements` (not a
+dry run), `apply_changeset`, `run_script` and `deploy_gdl_object` with
+`keep=false` ask before they write, because they read afterwards. Definition and
+attribute property reads never ask. It asks once per project per session because
+Archicad cannot report unsaved changes: the server cannot tell whether a save is
+still needed, and an edit after the form is not seen. With forms off nothing
+asks.
+
 `modify_elements` reads one built-in property, `General_Locked` (the element
 lock), on every element it plans that is not inside a hotlinked module or on a
 locked layer. `move_elements`, `delete_elements` and `set_element_data` read it

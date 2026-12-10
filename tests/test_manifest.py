@@ -40,3 +40,10 @@ def test_manifest_asks_for_no_python_on_the_machine():
     assert raw["server"]["type"] == "binary"
     assert raw["server"]["entry_point"] == "runtime/bin/python3"
     assert "runtimes" not in raw["compatibility"]
+
+
+def test_manifest_declares_the_ask_in_forms_switch():
+    raw = json.loads(MANIFEST.read_text())
+    field = raw["user_config"]["ask_in_forms"]
+    assert field["type"] == "boolean" and field["default"] is True and field["title"] == "Ask in forms"
+    assert raw["server"]["mcp_config"]["env"]["ARCHICAD_MCP_FORMS"] == "${user_config.ask_in_forms}"

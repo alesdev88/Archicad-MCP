@@ -88,6 +88,13 @@ Elements Archicad would refuse (another view's, a hidden or locked layer, a
 hotlinked module, not reserved in Teamwork) are skipped with the reason, never
 unlocked. A commit reads back what it wrote and reports what did not land.
 
+**Forms.** When the client can show forms, the server asks you instead of
+trusting `confirm=true` alone. A confirm-gated tool shows what it is about to do
+and commits only when you accept; decline or cancel and nothing changes. With
+several Archicad projects open and no port given, a form asks which one. On
+Archicad 29 a form offers a save before the first property read of each project.
+Clients that cannot show forms, or `--no-forms`, get the plain behaviour.
+
 ## Office rules
 
 Rules are YAML files in a folder you point the server at (the extension's

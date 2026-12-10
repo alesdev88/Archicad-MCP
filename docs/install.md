@@ -151,6 +151,10 @@ uv tool install archicad-mcp-server
 claude mcp add archicad -- archicad-mcp --mode full
 ```
 
+`claude -p` and other unattended runs declare forms but cannot answer them, so
+every confirm-gated write would be refused. Add `--no-forms` for those:
+`claude mcp add archicad -- archicad-mcp --mode full --no-forms`.
+
 ### ChatGPT desktop app and Codex
 
 The Codex app is now part of OpenAI's ChatGPT desktop app (macOS and Windows).
@@ -329,6 +333,7 @@ missing, which tools degrade and the install command.
 | `--host` | n/a | `127.0.0.1` | Bind address, `--transport http` only |
 | `--http-port` | n/a | `8000` | Listen port, `--transport http` only. Not the Archicad port |
 | `--enable-scripts` | `ARCHICAD_MCP_SCRIPTS` | off | Expose `run_script` and `apply_changeset` ([Scripting](scripting.md)) |
+| `--no-forms` | `ARCHICAD_MCP_FORMS` | on | Ask you in forms (confirmations, project picker, save before a property read on Archicad 29). Off with `--no-forms` or `ARCHICAD_MCP_FORMS=false` (also `0`, `no`, `off`); the extension's **Ask in forms** setting sets it |
 | n/a | `ARCHICAD_MCP_MAX_PROPERTY_ELEMENTS` | `5000` | Refuse property reads spanning more elements than this |
 
 | `--mode` | Tools exposed |
