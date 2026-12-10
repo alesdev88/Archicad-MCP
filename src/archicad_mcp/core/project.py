@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import re
 
-from archicad_mcp.connection import ArchicadConnection
+from multiconn_archicad.errors import APIErrorBase
+
+from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 
 # On a Teamwork project Tapir's projectLocation is
 #   teamwork://<user email>:<JWT refresh token>@<host>/<path>
@@ -60,6 +62,24 @@ def project_identity(conn: ArchicadConnection) -> dict | None:
     return {"name": info.get("projectName"),
             "is_teamwork": bool(info.get("isTeamwork")),
             "location": location}
+
+
+def project_label(conn: ArchicadConnection) -> str:
+    """How a form names this project: name, Archicad version and port.
+
+    Never the location, which can be a Teamwork address.
+    """
+    fallback = f"the project on port {conn.port}"
+    try:
+        identity = project_identity(conn)
+        name = identity.get("name") if identity else None
+        if not name:
+            return fallback
+        version = conn.archicad_version()
+    except (APIErrorBase, ArchicadUnavailableError):
+        return fallback
+    detail = f"Archicad {version}, " if version else ""
+    return f"{name} ({detail}port {conn.port})"
 
 
 def get_project_info(conn: ArchicadConnection) -> dict:

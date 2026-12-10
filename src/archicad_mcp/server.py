@@ -13,6 +13,7 @@ from fastmcp.utilities.types import Image
 from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp import actions
+from archicad_mcp.ask import FormsNotice
 from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
     PORT_RANGE,
@@ -119,10 +120,13 @@ def build_server(
     port: int | None = None,
     gdl_workspace: Path | None = None,
     enable_scripts: bool = False,
+    forms: bool = True,
 ) -> FastMCP:
     if mode not in ("verdicts", "full"):
         raise ValueError(f"mode must be 'verdicts' or 'full', got {mode!r}")
     mcp = FastMCP("archicad-mcp")
+    mcp.archicad_forms = forms
+    mcp.add_middleware(FormsNotice())
     loaded = load_rules(rules_dir)
     default_port = port
     # Verdicts mode leaves out the model values a rule's message names.
@@ -1577,6 +1581,11 @@ def resolve_flag(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes"}
 
 
+def resolve_forms(raw: str | None) -> bool:
+    """False for 0, false, no or off, case-insensitive. Unset or blank is True."""
+    return (raw or "").strip().lower() not in {"0", "false", "no", "off"}
+
+
 def check_script_transport(enable_scripts: bool, mode: str, transport: str,
                            allow_over_http: bool) -> str | None:
     """Why this configuration must not start, or None.
@@ -1625,6 +1634,10 @@ def main() -> None:
                         default=resolve_flag(os.environ.get("ARCHICAD_MCP_SCRIPTS")),
                         help="register run_script and apply_changeset (full mode "
                              "only); they run arbitrary Python on this machine")
+    parser.add_argument("--no-forms", dest="forms", action="store_false",
+                        default=resolve_forms(os.environ.get("ARCHICAD_MCP_FORMS")),
+                        help="show no forms; confirm-gated tools commit on "
+                             "confirm=true as before (use for claude -p)")
     parser.add_argument("--allow-scripts-over-http", action="store_true",
                         help="permit --enable-scripts together with --transport http")
     args, _ = parser.parse_known_args()
@@ -1635,7 +1648,8 @@ def main() -> None:
     rules_dir = resolve_rules_dir(args.rules_dir)
     gdl_workspace = resolve_gdl_workspace(args.gdl_workspace)
     server = build_server(mode=args.mode, rules_dir=rules_dir, port=args.port,
-                          gdl_workspace=gdl_workspace, enable_scripts=args.enable_scripts)
+                          gdl_workspace=gdl_workspace, enable_scripts=args.enable_scripts,
+                          forms=args.forms)
     start_startup_banner(args.mode, server.archicad_rule_count,
                          server.archicad_rule_errors, gdl_workspace,
                          server.archicad_rule_source, scripts_enabled=args.enable_scripts)
