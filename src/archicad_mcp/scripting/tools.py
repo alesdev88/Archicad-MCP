@@ -10,6 +10,7 @@ import math
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp import ask
 from archicad_mcp.connection import (
     ArchicadConnection,
     ArchicadUnavailableError,
@@ -58,7 +59,8 @@ APPLY_DESCRIPTION = (
     "(refusals grouped by code and message, with a count and sample GUIDs), "
     "mismatched readbacks, "
     "and command outcomes with per-element refusals counted; a command that "
-    "raises or a batch refused as a whole stops the run, reported in stopped.")
+    "raises or a batch refused as a whole stops the run, reported in stopped."
+    + ask.FORM_SENTENCE)
 
 
 def execute_script(store: ChangesetStore, code: str, port: int | None,
@@ -130,4 +132,4 @@ def register(mcp, default_port, tool_meta, guarded) -> None:
     def apply_changeset(changeset_id: str, confirm: bool = False) -> dict:
         # Looked up at call time, so tests can replace them on this module.
         return _apply(store, changeset_id, confirm, registry,
-                      probe=probe_port, connect=open_connection)
+                      probe=probe_port, connect=open_connection, ask=ask.confirm)
