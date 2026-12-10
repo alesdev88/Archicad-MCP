@@ -34,6 +34,8 @@ CANCEL = "Cancel"
 CANCELLED_READ = ("The property read was cancelled in the form, so nothing was read. "
                   "Save in Archicad, or call again and choose to read.")
 SAVE_FAILED = "The save before the property read failed, so nothing was read: "
+SAVE_UNCONFIRMED = ("The save before the property read could not be confirmed, so "
+                    "nothing was read: ")
 
 _ASK = ("{label} is about to have element property values read. On Archicad 29 this "
         "read has crashed Archicad before, and unsaved work would be lost. Save first?")
@@ -47,7 +49,8 @@ _ANSWERS = "saved_or_skipped"
 
 
 class PropertyReadStopped(Exception):
-    """The property read did not run: cancelled in the form, or the save before it failed.
+    """The property read did not run: cancelled in the form, or the save before it
+    failed or could not be confirmed.
 
     Deliberately not an ArchicadUnavailableError or APIErrorBase: the many except
     clauses that swallow those (a lock check left out, a readback skipped) must
@@ -102,7 +105,13 @@ def ensure(conn: ArchicadConnection) -> None:
     if conn.archicad_version() != CRASH_VERSION:
         conn.save_checked = True
         return
-    info = conn.tapir("GetProjectInfo") if conn.tapir_available() else None
+    try:
+        info = conn.tapir("GetProjectInfo") if conn.tapir_available() else None
+    except APIErrorBase:
+        # Read as today when the project cannot be told apart. Nothing is
+        # remembered, so the next connection asks if the info can be read then.
+        conn.save_checked = True
+        return
     key = _key(conn, identity_of(info) if info is not None else None)
     answers = state.setdefault(_ANSWERS, set())
     if key in answers:
@@ -117,6 +126,9 @@ def ensure(conn: ArchicadConnection) -> None:
         result = save_project(conn, True, False)
         if "error" in result:
             raise PropertyReadStopped(SAVE_FAILED + result["error"])
+        if result.get("file_updated") is False:
+            # Its own check says the save may not have happened.
+            raise PropertyReadStopped(SAVE_UNCONFIRMED + result["note"])
         answers.add(key)
     elif accepted and answer.choice == READ_WITHOUT_SAVING:
         answers.add(key)

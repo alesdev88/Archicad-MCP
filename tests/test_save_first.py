@@ -185,6 +185,44 @@ async def test_a_failed_form_reads_as_today_and_asks_again(monkeypatch):
     assert first == VALUES and second == VALUES and len(forms.shown) == 2
 
 
+async def test_a_failing_project_info_read_reads_as_today_and_remembers_nothing(monkeypatch):
+    def fail(_):
+        raise TapirCommandError(message="GetProjectInfo failed", code=1)
+    core, forms = _core(info=fail), Forms(pick(READ_WITHOUT_SAVING))
+    _serve(monkeypatch, core)
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        first = await _tool(client, "execute_read_api_command", READ)
+        second = await _tool(client, "execute_read_api_command", READ)
+        assert first == VALUES and second == VALUES and forms.shown == []
+        core.tapir_responses["GetProjectInfo"] = _info()
+        assert await _tool(client, "execute_read_api_command", READ) == VALUES
+    assert len(forms.shown) == 1
+
+
+async def test_a_save_that_left_the_file_untouched_stops_the_read(monkeypatch, tmp_path):
+    plan = tmp_path / "MCP-Test.pln"
+    plan.write_bytes(b"pln")  # the fake SaveProject never touches it
+    core = _core(info=_info(projectLocation=str(plan), projectPath=str(plan)))
+    forms = Forms(pick(SAVE_THEN_READ), pick(READ_WITHOUT_SAVING))
+    first, second = await _reads(monkeypatch, core, forms, times=2)
+    assert first["error"].startswith(save_first.SAVE_UNCONFIRMED)
+    assert "Treat the work as unsaved" in first["error"]
+    assert second == VALUES and len(forms.shown) == 2  # not remembered
+    assert _calls(core).count("API.GetPropertyValuesOfElements") == 1
+
+
+async def test_attribute_property_reads_never_ask(monkeypatch):
+    core, forms = _core(), Forms(pick(CANCEL))
+    core.tapir_responses["GetPropertyValuesOfAttributes"] = {"propertyValuesForAttributes": []}
+    _serve(monkeypatch, core)
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        result = await _tool(client, "execute_read_api_command",
+                             {"name": "GetPropertyValuesOfAttributes",
+                              "params": {"attributeIds": [{"attributeId": {"guid": GUID}}],
+                                         "properties": [{"propertyId": {"guid": PID}}]}})
+    assert result == {"propertyValuesForAttributes": []} and forms.shown == []
+
+
 async def test_archicad_30_never_asks(monkeypatch):
     forms = Forms(pick(READ_WITHOUT_SAVING))
     (result,) = await _reads(monkeypatch, _core(version=30), forms)
