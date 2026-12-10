@@ -21,9 +21,6 @@ from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core.project import identity_of, project_identity, project_label
 from archicad_mcp.core.save import save_project
 
-# Bare names: the official command is API.GetPropertyValuesOfElements.
-PROPERTY_VALUE_READS = frozenset({"GetPropertyValuesOfElements",
-                                  "GetTypedPropertyValuesOfElements"})
 # The only version the crash is recorded on; 30 is untested and not asked about.
 CRASH_VERSION = 29
 

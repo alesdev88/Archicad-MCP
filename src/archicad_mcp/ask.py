@@ -13,10 +13,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-import anyio.from_thread
-from fastmcp.server.dependencies import get_context
-from fastmcp.server.middleware import Middleware
-
 from archicad_mcp.core.project import scrub_credentials
 
 DECLINED_NOTE = ("The person did not accept the form, so nothing was changed. "
@@ -54,6 +50,12 @@ _STATE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _context():
+    # The cores import this module, and so does the run_script child, which
+    # serves no MCP and so has no context: FastMCP is imported only where it
+    # is already loaded, never by the child.
+    if "fastmcp" not in sys.modules:
+        return None
+    from fastmcp.server.dependencies import get_context
     try:
         return get_context()
     except RuntimeError:
@@ -77,6 +79,7 @@ def forms_available() -> bool:
 def _ask(message: Message, options: Sequence[str] | None) -> Answer:
     if not forms_available():
         return Answer(Outcome.UNAVAILABLE)
+    import anyio.from_thread
     ctx = _context()
     try:
         text = scrub_credentials(message() if callable(message) else message)
@@ -128,19 +131,3 @@ def mark(result: dict, answer: Answer) -> dict:
         return {**result, "confirmed_in_form": True}
     return result
 
-
-class FormsNotice(Middleware):
-    """Say on stderr, once per session, whether the client declared forms."""
-
-    async def on_initialize(self, context, call_next):
-        result = await call_next(context)
-        params = context.message.params
-        info = getattr(params, "clientInfo", None)
-        name = getattr(info, "name", None) or "unknown"
-        declared = params.capabilities.elicitation is not None
-        server = getattr(context.fastmcp_context, "fastmcp", None)
-        setting = getattr(server, "archicad_forms", False)
-        print(f"archicad-mcp: client {name} declared forms: "
-              f"{'yes' if declared else 'no'}; Ask in forms: "
-              f"{'on' if setting else 'off'}", file=sys.stderr, flush=True)
-        return result

@@ -13,7 +13,6 @@ from fastmcp.utilities.types import Image
 from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp import actions, ask, save_first
-from archicad_mcp.ask import FormsNotice
 from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
     PORT_RANGE,
@@ -27,6 +26,7 @@ from archicad_mcp.core.model_summary import model_summary
 from archicad_mcp.core.project import scrub_credentials
 from archicad_mcp.core.query_schema import GroupSpec, groups_to_dicts
 from archicad_mcp.extract import build_snapshot
+from archicad_mcp.forms_notice import FormsNotice
 from archicad_mcp.rules.engine import (
     collision_queries,
     data_needs,

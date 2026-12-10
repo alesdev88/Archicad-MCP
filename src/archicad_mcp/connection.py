@@ -28,6 +28,11 @@ def _tapir_probe(command: str = "GetAddOnVersion") -> dict:
 
 _TAPIR_PROBE = _tapir_probe()
 
+# Element property value reads, by bare name (the official command is
+# API.GetPropertyValuesOfElements): save_first offers a save before them.
+PROPERTY_VALUE_READS = frozenset({"GetPropertyValuesOfElements",
+                                  "GetTypedPropertyValuesOfElements"})
+
 
 class ArchicadUnavailableError(Exception):
     """str(exc) is a user-facing, actionable message."""
@@ -84,10 +89,12 @@ class ArchicadConnection:
 
     def _before_command(self, command: str) -> None:
         """Offer the save before a property value read; note a write being sent."""
-        from archicad_mcp import save_first  # imports this module
         from archicad_mcp.gateway.registry import classify_access
-        if command.split(".")[-1] in save_first.PROPERTY_VALUE_READS:
+        if command.split(".")[-1] in PROPERTY_VALUE_READS:
             if not (self.save_checked or self.wrote):
+                # Imported only here: it imports this module, and a connection
+                # that never asks (the run_script child's) never needs it.
+                from archicad_mcp import save_first
                 save_first.ensure(self)
         elif classify_access(command) == "write":
             # Before sending: a write that fails may still have acted.
