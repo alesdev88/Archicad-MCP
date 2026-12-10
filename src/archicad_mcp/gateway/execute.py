@@ -92,7 +92,9 @@ _PARAMS_IN_FORM = 300
 
 
 def _form_message(conn: ArchicadConnection, info: CommandInfo, params: dict | None) -> str:
-    text = json.dumps(params or {}, separators=(",", ":"), default=str)
+    # Scrubbed before the cut: a cut inside a token or before its "@host"
+    # leaves a piece that no longer matches the patterns that remove it.
+    text = scrub_credentials(json.dumps(params or {}, separators=(",", ":"), default=str))
     if len(text) > _PARAMS_IN_FORM:
         text = text[:_PARAMS_IN_FORM - 1] + "\u2026"
     return (f"Run the Archicad command {info.name} ({info.group}) in "

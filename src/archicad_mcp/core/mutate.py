@@ -104,6 +104,11 @@ def _survivor_reason(response: dict,
             "window's database")
 
 
+def _metres(value) -> str:
+    """A vector component for the move form: numbers short, anything else as given."""
+    return f"{value:g}" if isinstance(value, int | float) else f"{value}"
+
+
 def move_elements(conn: ArchicadConnection, guids: list[str], vector: dict,
                   confirm: bool = False, ask: ConfirmStep | None = None) -> dict:
     guids = list(dict.fromkeys(guids))
@@ -119,8 +124,8 @@ def move_elements(conn: ArchicadConnection, guids: list[str], vector: dict,
         if ask is not None:
             answer = ask(lambda: (
                 f"Move {_elements(len(send))} in {project_label(conn)} by "
-                f"x {vector.get('x', 0):g}, y {vector.get('y', 0):g}, "
-                f"z {vector.get('z', 0):g} m?{_skipped_line(reasons)}"))
+                f"x {_metres(vector.get('x', 0))}, y {_metres(vector.get('y', 0))}, "
+                f"z {_metres(vector.get('z', 0))} m?{_skipped_line(reasons)}"))
             if not answer.proceeds:
                 return declined_reply(answer)
         response = conn.tapir("MoveElements", {"elementsWithMoveVectors": [

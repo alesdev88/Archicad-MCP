@@ -129,6 +129,15 @@ async def test_move_accepted_in_the_form_moves(monkeypatch):
     assert "Move 1 element" in message and "x 1.5" in message and "MCP-Test" in message
 
 
+async def test_move_form_shows_a_vector_value_that_is_not_a_number(monkeypatch):
+    project, forms = Project(floor_plan=["a"]), Forms("decline")
+    result = await _call(monkeypatch, project, "move_elements",
+                         {"guids": ["a"], "vector": {**VECTOR, "x": "1.5"}, "confirm": True},
+                         forms)
+    assert result == {"declined": True, "note": ask.DECLINED_NOTE}
+    assert "x 1.5, y 0, z 0" in forms.shown[0].message
+
+
 async def test_move_declined_in_the_form_moves_nothing(monkeypatch):
     project = Project(floor_plan=["a"])
     result = await _call(monkeypatch, project, "move_elements",
@@ -242,15 +251,19 @@ async def test_reserve_declined_reserves_nothing(monkeypatch):
 
 
 async def test_reserve_elements_and_sets_ask_once(monkeypatch):
-    conn, server = test_teamwork_object_sets.make()
-    _named(conn._core)
+    # The element fake, so w-1 is not already mine, plus a set server.
+    conn, server = _reserve_conn(), test_teamwork_object_sets.Server()
+    conn._core.tapir_responses.update({"GetAddOnVersion": {"version": "1.7.1"},
+                                       "GetLockableObjectSetStatus": server.status,
+                                       "ReserveLockableObjectSet": server.reserve})
     forms = Forms("accept")
     result = await _run(monkeypatch, conn, "reserve_elements",
                         {"guids": ["w-1"], "object_sets": ["layers"], "confirm": True}, forms)
     assert len(forms.shown) == 1
     assert "LayerSettingsDialog" in forms.shown[0].message
     assert result["object_sets"][0]["outcome"] == "reserved"
-    assert "ReserveElements" in _sent(conn) or "ReserveLockableObjectSet" in _sent(conn)
+    assert "ReserveElements" in _sent(conn)
+    assert "ReserveLockableObjectSet" in _sent(conn)
     assert server.sets["LayerSettingsDialog"][0] == "Editable"
 
 
@@ -263,6 +276,21 @@ async def test_reserve_form_names_who_holds_what(monkeypatch):
                {"guids": ["w-1", "w-2"], "confirm": True}, forms)
     assert "Reserve 1 element(s)" in forms.shown[0].message
     assert "1 are held by others" in forms.shown[0].message
+
+
+async def test_reserve_asks_when_every_element_is_held_by_others(monkeypatch):
+    # The commit still sends ReserveElements for them, so it is asked first.
+    conn = _reserve_conn()
+    conn._core.tapir_responses["GetAddOnVersion"] = {"version": "1.8.1"}
+    conn._core.tapir_responses["GetReservationStatusOfElements"] = test_teamwork._statuses
+    forms = Forms("decline")
+    result = await _run(monkeypatch, conn, "reserve_elements",
+                        {"guids": ["w-2"], "confirm": True}, forms)
+    assert result == {"declined": True, "note": ask.DECLINED_NOTE}
+    assert "ReserveElements" not in _sent(conn)
+    message = forms.shown[0].message
+    assert "1 element(s)" in message and "MCP-Test" in message
+    assert "held by others (Someone Else)" in message
 
 
 async def test_release_accepted_releases(monkeypatch):
@@ -339,6 +367,26 @@ async def test_write_command_form_cuts_long_parameters(monkeypatch):
     await _run(monkeypatch, conn, "execute_write_api_command", args, forms)
     shown = forms.shown[0].message.split("Parameters: ", 1)[1]
     assert len(shown) <= 300 and shown.endswith("\u2026")
+
+
+async def test_write_command_form_scrubs_parameters_before_cutting_them(monkeypatch):
+    token = ("teamwork://user@example.com:eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2ln"
+             "@bimcloud.example.com/Projects/MCP-Test")
+
+    def params(pad):
+        return {"navigatorItemId": {"guid": GUID}, "newName": "a" * pad + token}
+    unpadded = json.dumps(params(0), separators=(",", ":"))
+    pad = 290 - unpadded.index(".", unpadded.index("eyJ"))
+    text = json.dumps(params(pad), separators=(",", ":"))
+    first = text.index(".", text.index("eyJ"))
+    assert first < 299 < text.index(".", first + 1)  # the cut falls between the dots
+    conn, forms = _write_conn(), Forms("decline")
+    await _run(monkeypatch, conn, "execute_write_api_command",
+               {"name": "API.RenameNavigatorItem", "params": params(pad), "confirm": True},
+               forms)
+    message = forms.shown[0].message
+    for secret in ("eyJ", "user@example.com"):
+        assert secret not in message
 
 
 async def test_write_command_with_a_schema_error_never_asks(monkeypatch):

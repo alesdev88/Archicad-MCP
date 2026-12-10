@@ -451,11 +451,20 @@ def _form_text(verb: str, elements: int, sets: list[str], label: str) -> str:
 
 
 def _reserve_message(conn: ArchicadConnection, preview: dict) -> str:
-    text = _form_text("Reserve", len(preview.get("would_attempt", [])),
-                      _sets_with(preview, "would_reserve"), project_label(conn))
-    text += " Teammates cannot edit them until you release them."
+    label = project_label(conn)
+    attempt = len(preview.get("would_attempt", []))
+    sets = _sets_with(preview, "would_reserve")
     held = preview.get("held_by_others", [])
-    return f"{text} {len(held)} are held by others." if held else text
+    if attempt or sets:
+        text = (_form_text("Reserve", attempt, sets, label)
+                + " Teammates cannot edit them until you release them.")
+    else:
+        text = f"Try to reserve {len(held)} element(s) in {label}?"
+    if not held:
+        return text
+    who = ", ".join(sorted({h.get("user") or "another user" for h in held}))
+    return (f"{text} {len(held)} are held by others ({who}); they are asked for too, "
+            "and Archicad is expected to refuse them.")
 
 
 def _release_message(conn: ArchicadConnection, preview: dict) -> str:
@@ -474,7 +483,9 @@ def reserve_elements(conn: ArchicadConnection, guids: list[str] | None,
         preview = reserve_elements(conn, guids, False, object_sets)
         if "error" in preview:
             return preview
-        if preview.get("would_attempt") or _sets_with(preview, "would_reserve"):
+        # Elements others hold are sent too, so they are asked about as well.
+        if (preview.get("would_attempt") or preview.get("held_by_others")
+                or _sets_with(preview, "would_reserve")):
             answer = ask(lambda: _reserve_message(conn, preview))
             if not answer.proceeds:
                 return declined_reply(answer)
