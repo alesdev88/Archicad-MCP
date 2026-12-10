@@ -21,12 +21,14 @@ form after `confirm=true`: `delete_elements`, `move_elements`, `save_project`,
 `execute_write_api_command` and `apply_changeset` (when scripts are on). The form
 says what will happen: counts, the elements skipped and why, the project. Accept
 commits and the result carries `"confirmed_in_form": true`. Decline, cancel or a
-form that fails commits nothing and returns `{"declined": true, "note": ...}`. A
-dry run gets no form. A client that does not declare forms, or the setting off
+form that fails commits nothing and returns `{"declined": true, "note": ...}`; the
+note asks the model not to repeat the call unless you ask for it (a failed form's
+note suggests `--no-forms` instead). A dry run gets no form. A client that does not declare forms, or the setting off
 (`--no-forms`, `ARCHICAD_MCP_FORMS=false`, the extension's **Ask in forms**),
 commits on `confirm=true` as before. The server logs one line per session saying
 what the client declared. Two more forms are not tied to `confirm`: the project
-picker and the save prompt below.
+picker (under QA below) and, on Archicad 29, the offer to save before an element
+property read ([Known issues](known-issues.md#reading-property-values-can-crash-archicad)).
 
 Reads and writes are separate tools, and every tool declares whether it is
 read-only or destructive, so a client can run reads without asking and prompt
@@ -49,10 +51,13 @@ changed. On a Teamwork project it saves your local copy and sends nothing.
 **Project picker.** With several Archicad projects open and no `port` (and no
 `--port`), a form asks which project. The choice holds for the session while the
 same project answers on that port; a different project on that port, or the
-project closing, asks again. An explicit `port` always wins. `list_instances`
-marks the remembered one with `"picked": true` (full mode). Declining returns an
-error saying no project was chosen. Without forms the error is "Multiple
-Archicad instances running", as before.
+project closing, asks again, and a call never moves to another project you did
+not pick, even when only one is left. An explicit `port` always wins.
+`list_instances` marks the remembered one with `"picked": true` (full mode) while
+that project still answers on its port. Declining returns an error saying no
+project was chosen. Without forms, or when the form fails, the error is "Multiple
+Archicad instances running", as before; a form that fails after the picked
+project stopped answering returns an error asking for `port`.
 
 `get_model_summary` counts the elements by type, and with `include_layer_story` by
 layer, story and renovation status. On Tapir 2.2.0 it asks Tapir's `GetModelSummary`:

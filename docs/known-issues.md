@@ -28,11 +28,13 @@ local copy without sending).
 The server asks too, on Archicad 29 only. Before the first element property
 value read of each project in a session, a form offers Save, then read, or Read
 without saving, or Cancel. There is no save option for an untitled project or
-without Tapir. Cancel stops the read and the form comes again next time. A
+without Tapir. Cancel stops the read and the form comes again next time. A save
+that fails, or whose file on disk did not change, stops the read too. A
 `save_project` that succeeded earlier counts as saved. `create_elements` (not a
-dry run), `apply_changeset`, `run_script` and `deploy_gdl_object` with
-`keep=false` ask before they write, because they read afterwards. Definition and
-attribute property reads never ask. It asks once per project per session because
+dry run), `apply_changeset` and `deploy_gdl_object` with `keep=false` ask before
+they write, because they read afterwards. `run_script` asks before its script
+starts, because the script runs in a separate process that cannot show a form and
+may read property values. Definition and attribute property reads never ask. It asks once per project per session because
 Archicad cannot report unsaved changes: the server cannot tell whether a save is
 still needed, and an edit after the form is not seen. With forms off nothing
 asks.

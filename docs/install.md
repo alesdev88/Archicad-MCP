@@ -152,7 +152,11 @@ claude mcp add archicad -- archicad-mcp --mode full
 ```
 
 `claude -p` and other unattended runs declare forms but cannot answer them, so
-every confirm-gated write would be refused. Add `--no-forms` for those:
+every form comes back cancelled: every confirm-gated write is refused, on
+Archicad 29 every call that reads element property values stops at the save
+offer (element data, most rules, `run_script`, a `modify_elements` dry run), and
+a call without `port` while several projects are open fails with "No project was
+chosen". Add `--no-forms` for those:
 `claude mcp add archicad -- archicad-mcp --mode full --no-forms`.
 
 ### ChatGPT desktop app and Codex
