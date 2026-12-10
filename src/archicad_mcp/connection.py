@@ -274,6 +274,11 @@ def get_connection(port: int | None) -> ArchicadConnection:
     # Prefer instances that actually have a project open; a project-less one
     # can't answer anything useful and shouldn't force a 'pick a port' error.
     with_project = [i for i in instances if i.project_open]
+    from archicad_mcp import picker  # imports core.project, which imports this module
+    chosen = picker.pick(with_project)
+    if chosen is not None:
+        _require_usable(next(i for i in with_project if i.port == chosen))
+        return ArchicadConnection(chosen)
     if len(with_project) == 1:
         _require_usable(with_project[0])
         return ArchicadConnection(with_project[0].port)

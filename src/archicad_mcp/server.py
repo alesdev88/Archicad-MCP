@@ -174,6 +174,12 @@ def build_server(
             # Privacy: verdicts mode must never leak project info to the AI.
             for inst in instances:
                 inst["project_name"] = None
+        else:
+            from archicad_mcp import picker
+            picked = picker.picked_port()
+            for inst in instances:
+                if inst["port"] == picked:
+                    inst["picked"] = True
         return {"instances": instances}
 
     @mcp.tool(description="Aggregate element counts. by_type is always returned "

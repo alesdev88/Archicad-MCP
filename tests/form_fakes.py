@@ -28,6 +28,8 @@ def _options(params) -> list[str] | None:
     options = value.get("enum")
     if options is None:
         options = [o.get("const") for o in value.get("oneOf", [])] or None
+    if options is None and "const" in value:  # FastMCP turns one option into a const
+        options = [value["const"]]
     return list(options) if options else None
 
 
