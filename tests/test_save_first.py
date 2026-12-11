@@ -291,7 +291,7 @@ async def test_teamwork_message_says_nothing_is_sent_and_has_no_location(monkeyp
 async def test_a_successful_save_project_counts_as_saved(monkeypatch):
     core, forms = _core(), Forms("accept")
     _serve(monkeypatch, core)
-    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+    async with Client(build_server(mode="full", confirm_forms=True), elicitation_handler=forms) as client:
         saved = await _tool(client, "save_project", {"confirm": True})
         result = await _tool(client, "execute_read_api_command", READ)
     assert saved["saved"] is True and result == VALUES
@@ -301,7 +301,7 @@ async def test_a_successful_save_project_counts_as_saved(monkeypatch):
 async def test_a_declined_save_project_does_not_count(monkeypatch):
     core, forms = _core(), Forms("decline", pick(READ_WITHOUT_SAVING))
     _serve(monkeypatch, core)
-    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+    async with Client(build_server(mode="full", confirm_forms=True), elicitation_handler=forms) as client:
         await _tool(client, "save_project", {"confirm": True})
         await _tool(client, "execute_read_api_command", READ)
     assert len(forms.shown) == 2 and forms.shown[1].options == ALL_OPTIONS
@@ -310,7 +310,7 @@ async def test_a_declined_save_project_does_not_count(monkeypatch):
 async def test_save_project_without_forms_adds_no_calls(monkeypatch):
     core = _core()
     _serve(monkeypatch, core)
-    async with Client(build_server(mode="full")) as client:
+    async with Client(build_server(mode="full", confirm_forms=True)) as client:
         assert (await _tool(client, "save_project", {"confirm": True}))["saved"] is True
     assert _calls(core).count("GetProjectInfo") == 1
 
@@ -322,11 +322,22 @@ async def test_save_prompt_comes_before_the_delete_form(monkeypatch):
     conn = project.connect()
     monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
     forms = Forms(pick(READ_WITHOUT_SAVING), "accept")
-    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+    async with Client(build_server(mode="full", confirm_forms=True), elicitation_handler=forms) as client:
         result = await _tool(client, "delete_elements", {"guids": ["a", "b"], "confirm": True})
     assert result["deleted"] == 1 and result["confirmed_in_form"] is True
     assert forms.shown[0].options == ALL_OPTIONS
     assert forms.shown[1].options is None and "Delete 1 element" in forms.shown[1].message
+
+
+async def test_with_confirmations_off_only_the_save_offer_shows_before_a_delete(monkeypatch):
+    project = test_mutate.Project(floor_plan=["a", "b"], element_locked={"a"})
+    conn = project.connect()
+    monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
+    forms = Forms(pick(READ_WITHOUT_SAVING), "decline")
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        result = await _tool(client, "delete_elements", {"guids": ["a", "b"], "confirm": True})
+    assert result["deleted"] == 1 and "confirmed_in_form" not in result
+    assert [s.options for s in forms.shown] == [ALL_OPTIONS]
 
 
 async def test_a_cancelled_save_prompt_stops_the_delete_before_its_form(monkeypatch):
@@ -334,7 +345,7 @@ async def test_a_cancelled_save_prompt_stops_the_delete_before_its_form(monkeypa
     conn = project.connect()
     monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
     forms = Forms(pick(CANCEL), "accept")
-    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+    async with Client(build_server(mode="full", confirm_forms=True), elicitation_handler=forms) as client:
         result = await _tool(client, "delete_elements", {"guids": ["a", "b"], "confirm": True})
     assert result == {"error": save_first.CANCELLED_READ}
     assert len(forms.shown) == 1 and "DeleteElements" not in _calls(project.core)
@@ -345,7 +356,7 @@ async def test_save_prompt_comes_before_the_move_form(monkeypatch):
     conn = project.connect()
     monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
     forms = Forms(pick(READ_WITHOUT_SAVING), "accept")
-    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+    async with Client(build_server(mode="full", confirm_forms=True), elicitation_handler=forms) as client:
         result = await _tool(client, "move_elements", {"guids": ["a", "b"], "confirm": True,
                                                         "vector": test_mutate.VECTOR})
     assert result["moved"] == 1
@@ -495,7 +506,7 @@ async def test_apply_changeset_asks_before_writing(monkeypatch):
     _scripts(monkeypatch, core, {"result": None, "stdout": "", "error": None,
                                  "traceback": None, "skipped": [],
                                  "operations": [{"kind": "props", "writes": [write]}]})
-    server = build_server(mode="full", enable_scripts=True)
+    server = build_server(mode="full", enable_scripts=True, confirm_forms=True)
     async with Client(server) as client:  # planned where no form can be shown
         cs_id = (await _tool(client, "run_script", {"code": "x"}))["changeset"]["id"]
     forms = Forms("cancel", pick(READ_WITHOUT_SAVING), "accept")

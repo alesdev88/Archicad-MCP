@@ -122,11 +122,13 @@ def build_server(
     gdl_workspace: Path | None = None,
     enable_scripts: bool = False,
     forms: bool = True,
+    confirm_forms: bool = False,
 ) -> FastMCP:
     if mode not in ("verdicts", "full"):
         raise ValueError(f"mode must be 'verdicts' or 'full', got {mode!r}")
     mcp = FastMCP("archicad-mcp")
     mcp.archicad_forms = forms
+    mcp.archicad_confirm_forms = confirm_forms
     mcp.add_middleware(FormsNotice())
     loaded = load_rules(rules_dir)
     default_port = port
@@ -1673,6 +1675,10 @@ def main() -> None:
                         default=resolve_forms(os.environ.get("ARCHICAD_MCP_FORMS")),
                         help="show no forms; confirm-gated tools commit on "
                              "confirm=true as before (use for claude -p)")
+    parser.add_argument("--confirm-forms", dest="confirm_forms", action="store_true",
+                        default=resolve_flag(os.environ.get("ARCHICAD_MCP_CONFIRM_FORMS")),
+                        help="ask in a form before confirm-gated tools commit "
+                             "(needs forms on and a client that shows them)")
     parser.add_argument("--allow-scripts-over-http", action="store_true",
                         help="permit --enable-scripts together with --transport http")
     args, _ = parser.parse_known_args()
@@ -1684,7 +1690,7 @@ def main() -> None:
     gdl_workspace = resolve_gdl_workspace(args.gdl_workspace)
     server = build_server(mode=args.mode, rules_dir=rules_dir, port=args.port,
                           gdl_workspace=gdl_workspace, enable_scripts=args.enable_scripts,
-                          forms=args.forms)
+                          forms=args.forms, confirm_forms=args.confirm_forms)
     start_startup_banner(args.mode, server.archicad_rule_count,
                          server.archicad_rule_errors, gdl_workspace,
                          server.archicad_rule_source, scripts_enabled=args.enable_scripts)

@@ -19,8 +19,9 @@ DECLINED_NOTE = ("The person did not accept the form, so nothing was changed. "
                  "Do not repeat this call unless they ask for it.")
 FAILED_NOTE = ("The confirmation form could not be shown or its answer could not "
                "be read, so nothing was changed. If this client cannot show forms, "
-               "turn off 'Ask in forms' (--no-forms) and retry.")
-FORM_SENTENCE = (" In clients that show forms, confirm=true first asks the person "
+               "turn off 'Confirm changes in forms' (or 'Ask in forms', --no-forms) "
+               "and retry.")
+FORM_SENTENCE = (" If confirmation forms are on, confirm=true first asks the person "
                  "in a form; if they decline, stop and do not retry unless they ask.")
 
 
@@ -86,8 +87,17 @@ def forms_available() -> bool:
             and _declared_forms(ctx.session))
 
 
-def _ask(message: Message, options: Sequence[str] | None) -> Answer:
-    if not forms_available():
+def confirmations_available() -> bool:
+    """Forms are available and the person turned on confirmation forms."""
+    ctx = _context()
+    return (ctx is not None
+            and bool(getattr(ctx.fastmcp, "archicad_confirm_forms", False))
+            and forms_available())
+
+
+def _ask(message: Message, options: Sequence[str] | None, *,
+         confirmation: bool = False) -> Answer:
+    if not (confirmations_available() if confirmation else forms_available()):
         return Answer(Outcome.UNAVAILABLE)
     import anyio.from_thread
     ctx = _context()
@@ -113,8 +123,11 @@ def _ask(message: Message, options: Sequence[str] | None) -> Answer:
 
 
 def confirm(message: Message) -> Answer:
-    """Show a form with no fields; accepting it is the confirmation."""
-    return _ask(message, None)
+    """Show a form with no fields; accepting it is the confirmation.
+
+    Only when confirmation forms are on as well as forms; else UNAVAILABLE.
+    """
+    return _ask(message, None, confirmation=True)
 
 
 def choose(message: str, options: Sequence[str]) -> Answer:

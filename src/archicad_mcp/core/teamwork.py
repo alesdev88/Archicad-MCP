@@ -55,8 +55,8 @@ from archicad_mcp.ask import (
     Answer,
     ConfirmStep,
     Outcome,
+    confirmations_available,
     declined_reply,
-    forms_available,
     mark,
 )
 from archicad_mcp.connection import ArchicadConnection
@@ -479,7 +479,7 @@ def reserve_elements(conn: ArchicadConnection, guids: list[str] | None,
                      ask: ConfirmStep | None = None) -> dict:
     answer = Answer(Outcome.UNAVAILABLE)
     # The preview reads Teamwork state, so it runs only when a form will be shown.
-    if confirm and ask is not None and forms_available():
+    if confirm and ask is not None and confirmations_available():
         preview = reserve_elements(conn, guids, False, object_sets)
         if "error" in preview:
             return preview
@@ -502,7 +502,7 @@ def release_elements(conn: ArchicadConnection, guids: list[str] | None,
                      confirm: bool = False, object_sets: list[str] | None = None,
                      ask: ConfirmStep | None = None) -> dict:
     answer = Answer(Outcome.UNAVAILABLE)
-    if confirm and ask is not None and forms_available():
+    if confirm and ask is not None and confirmations_available():
         preview = release_elements(conn, guids, False, object_sets)
         if "error" in preview:
             return preview

@@ -243,7 +243,7 @@ async def _plan_and_apply(wired, monkeypatch, forms, applies=1, *, other=None,
     monkeypatch.setattr(tools_mod, "open_connection",
                         lambda port: ArchicadConnection(port, core=apply_core))
     results = []
-    async with Client(build or build_server(mode="full", enable_scripts=True),
+    async with Client(build or build_server(mode="full", enable_scripts=True, confirm_forms=True),
                       elicitation_handler=forms) as client:
         planned = json.loads((await client.call_tool(
             "run_script", {"code": "x"})).content[0].text)

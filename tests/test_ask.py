@@ -20,9 +20,10 @@ from tests.conftest import FakeCore
 from tests.form_fakes import Forms, Shown, pick
 
 
-def make_server(forms_on=True):
+def make_server(forms_on=True, confirm_on=True):
     mcp = FastMCP("t")
     mcp.archicad_forms = forms_on
+    mcp.archicad_confirm_forms = confirm_on
 
     @mcp.tool
     def do_confirm() -> str:
@@ -65,6 +66,19 @@ async def test_confirm_unavailable_with_the_setting_off():
     assert forms.shown == []
 
 
+async def test_confirm_unavailable_with_confirmations_off_even_with_forms_available():
+    forms = Forms("accept")
+    assert await run_confirm(make_server(True, False), forms) == "unavailable"
+    assert forms.shown == []
+
+
+async def test_choose_still_asks_with_confirmations_off():
+    forms = Forms(pick("B"))
+    async with Client(make_server(True, False), elicitation_handler=forms) as client:
+        data = (await client.call_tool("do_choose", {})).data
+    assert data == {"outcome": "accepted", "choice": "B"}
+
+
 async def test_confirm_failed_when_the_handler_raises():
     assert await run_confirm(make_server(), Forms("raise")) == "failed"
 
@@ -73,9 +87,11 @@ def test_confirm_unavailable_outside_a_tool_call():
     assert ask.confirm("x").outcome is Outcome.UNAVAILABLE
 
 
-async def test_a_message_callable_is_not_built_without_forms():
+@pytest.mark.parametrize("forms_on, confirm_on", [(True, True), (True, False)])
+async def test_a_message_callable_is_not_built_without_forms(forms_on, confirm_on):
     mcp = FastMCP("t")
-    mcp.archicad_forms = True
+    mcp.archicad_forms = forms_on
+    mcp.archicad_confirm_forms = confirm_on
 
     def boom():
         raise AssertionError("built without a form")
@@ -157,6 +173,14 @@ async def test_forms_notice_says_whether_the_client_declared_forms(capsys, handl
     err = capsys.readouterr().err
     assert f"declared forms: {expected}" in err
     assert "Ask in forms: on" in err
+    assert "Confirm in forms: off" in err
+
+
+async def test_forms_notice_says_when_confirmations_are_on(capsys):
+    mcp = build_server(mode="full", confirm_forms=True)
+    async with Client(mcp, elicitation_handler=Forms("accept")):
+        pass
+    assert "Ask in forms: on; Confirm in forms: on" in capsys.readouterr().err
 
 
 FORM, URL = FormElicitationCapability(), UrlElicitationCapability()
@@ -213,6 +237,18 @@ def test_resolve_forms_off(raw):
 def test_build_server_carries_the_setting():
     assert build_server(mode="full").archicad_forms is True
     assert build_server(mode="full", forms=False).archicad_forms is False
+
+
+def test_build_server_confirmations_are_off_by_default():
+    assert build_server(mode="full").archicad_confirm_forms is False
+    assert build_server(mode="full", confirm_forms=True).archicad_confirm_forms is True
+
+
+def test_the_form_texts_name_the_confirmation_switch():
+    assert ask.FORM_SENTENCE == (" If confirmation forms are on, confirm=true first asks "
+                                 "the person in a form; if they decline, stop and do not "
+                                 "retry unless they ask.")
+    assert "turn off 'Confirm changes in forms' (or 'Ask in forms', --no-forms)" in ask.FAILED_NOTE
 
 
 def _conn(tapir):

@@ -41,7 +41,7 @@ def _connect(project: Project):
 async def _call(monkeypatch, project, tool, args, forms=None, *, build=None):
     conn = _connect(project)
     monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
-    server = build or build_server(mode="full")
+    server = build or build_server(mode="full", confirm_forms=True)
     async with Client(server, elicitation_handler=forms) as client:
         result = await client.call_tool(tool, args)
     return json.loads(result.content[0].text)
@@ -94,6 +94,21 @@ async def test_delete_without_forms_deletes_as_today(monkeypatch):
     # The same tool with forms off is today's behaviour: the same Archicad calls.
     today = Project(floor_plan=["a"])
     await _call(monkeypatch, today, "delete_elements", {"guids": ["a"], "confirm": True},
+                build=build_server(mode="full", forms=False, confirm_forms=True))
+    assert project.core.calls == today.core.calls
+    assert "GetProjectInfo" not in _calls(project)
+
+
+async def test_delete_with_confirmations_off_never_asks_and_commits_as_today(monkeypatch):
+    # The default: forms on, a client that shows them, confirmations off.
+    project, forms = Project(floor_plan=["a"]), Forms("decline")
+    result = await _call(monkeypatch, project, "delete_elements",
+                         {"guids": ["a"], "confirm": True}, forms,
+                         build=build_server(mode="full"))
+    assert result["deleted"] == 1 and "confirmed_in_form" not in result
+    assert forms.shown == []
+    today = Project(floor_plan=["a"])
+    await _call(monkeypatch, today, "delete_elements", {"guids": ["a"], "confirm": True},
                 build=build_server(mode="full", forms=False))
     assert project.core.calls == today.core.calls
     assert "GetProjectInfo" not in _calls(project)
@@ -103,7 +118,7 @@ async def test_delete_with_forms_off_never_asks(monkeypatch):
     project, forms = Project(floor_plan=["a"]), Forms("decline")
     result = await _call(monkeypatch, project, "delete_elements",
                          {"guids": ["a"], "confirm": True}, forms,
-                         build=build_server(mode="full", forms=False))
+                         build=build_server(mode="full", forms=False, confirm_forms=True))
     assert result["deleted"] == 1 and forms.shown == []
 
 
@@ -206,7 +221,7 @@ def _write_conn():
 
 async def _run(monkeypatch, conn, tool, args, forms=None, *, forms_on=True):
     monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
-    server = build_server(mode="full", forms=forms_on)
+    server = build_server(mode="full", forms=forms_on, confirm_forms=True)
     async with Client(server, elicitation_handler=forms) as client:
         result = await client.call_tool(tool, args)
     return json.loads(result.content[0].text)
@@ -448,6 +463,36 @@ async def test_with_forms_off_each_commits_without_asking(monkeypatch, tmp_path,
 
 
 @pytest.mark.parametrize("tool", TOOLS)
+async def test_with_confirmations_off_each_commits_as_today_without_asking(
+        monkeypatch, tmp_path, tool):
+    conn, name, args, commit = _scenario(tool, tmp_path)
+    forms = Forms("decline")
+    server = build_server(mode="full")  # forms on, confirmations off
+    monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
+    async with Client(server, elicitation_handler=forms) as client:
+        result = json.loads((await client.call_tool(name, args)).content[0].text)
+    assert commit in _sent(conn) and forms.shown == []
+    assert "confirmed_in_form" not in result and "declined" not in result
+    today, name, args, _ = _scenario(tool, tmp_path)
+    await _run(monkeypatch, today, name, args, forms_on=False)
+    # A saved project is remembered by the save offer, which costs one identity read.
+    assert _sent(conn) == _sent(today) + (["GetProjectInfo"] if tool == "save" else [])
+
+
+async def test_reserve_with_confirmations_off_makes_no_preview_pass(monkeypatch):
+    conn, forms = _reserve_conn(), Forms("decline")
+    monkeypatch.setattr(server_mod, "get_connection", lambda port: conn)
+    async with Client(build_server(mode="full"), elicitation_handler=forms) as client:
+        result = json.loads((await client.call_tool(
+            "reserve_elements", {"guids": ["w-1", "z-1"], "confirm": True})).content[0].text)
+    assert result["reserved"] == ["w-1", "z-1"] and forms.shown == []
+    today = _reserve_conn()
+    await _run(monkeypatch, today, "reserve_elements",
+               {"guids": ["w-1", "z-1"], "confirm": True}, forms_on=False)
+    assert _sent(conn) == _sent(today)
+
+
+@pytest.mark.parametrize("tool", TOOLS)
 async def test_a_failed_form_commits_nothing(monkeypatch, tmp_path, tool):
     conn, name, args, commit = _scenario(tool, tmp_path)
     result = await _run(monkeypatch, conn, name, args, Forms("raise"))
@@ -497,7 +542,7 @@ def _fake_tapir_run(monkeypatch, rows):
 
 
 async def _tool(tool, args):
-    async with Client(build_server(mode="full")) as client:
+    async with Client(build_server(mode="full", confirm_forms=True)) as client:
         result = await client.call_tool(tool, args)
     return json.loads(result.content[0].text)
 

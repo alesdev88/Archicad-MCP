@@ -68,3 +68,39 @@ def test_main_rejects_unknown_transport(fake_server, monkeypatch):
     with pytest.raises(SystemExit):
         main()
     assert fake_server.run_calls == []
+
+
+def _capture_build(monkeypatch):
+    seen = {}
+
+    def build(**kwargs):
+        seen.update(kwargs)
+        return _FakeServer()
+    monkeypatch.setattr(server_module, "build_server", build)
+    monkeypatch.setattr(server_module, "emit_startup_banner", lambda *_: None)
+    monkeypatch.delenv("ARCHICAD_MCP_CONFIRM_FORMS", raising=False)
+    return seen
+
+
+def test_confirmation_forms_are_off_by_default(monkeypatch):
+    seen = _capture_build(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["archicad-mcp"])
+    main()
+    assert seen["confirm_forms"] is False
+
+
+def test_confirm_forms_flag_turns_them_on(monkeypatch):
+    seen = _capture_build(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["archicad-mcp", "--confirm-forms"])
+    main()
+    assert seen["confirm_forms"] is True
+
+
+@pytest.mark.parametrize("raw, expected", [("true", True), ("1", True), ("yes", True),
+                                           ("false", False), ("", False), ("off", False)])
+def test_confirm_forms_env_var(monkeypatch, raw, expected):
+    seen = _capture_build(monkeypatch)
+    monkeypatch.setenv("ARCHICAD_MCP_CONFIRM_FORMS", raw)
+    monkeypatch.setattr(sys, "argv", ["archicad-mcp"])
+    main()
+    assert seen["confirm_forms"] is expected

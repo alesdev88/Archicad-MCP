@@ -317,3 +317,13 @@ Exact wording of every form, module and function names, where the per-session
 memory lives (keyed on the session object), how element types are summarised
 for the delete form, and the exact hook point in the property read path, as
 long as the behaviour above holds.
+
+## Change after the live check (11.12.2026)
+
+The owner tried the forms in Claude Code. The project picker and the save offer
+stay: each comes up at most once per session and guards against writing into
+the wrong project or losing unsaved work. The confirmation form before every
+confirm-gated change did not stay: Claude Code already asks once to approve the
+tool call, so a delete got two prompts. Confirmations now have their own switch,
+`confirm_in_forms` (`--confirm-forms`, `ARCHICAD_MCP_CONFIRM_FORMS`), off by
+default, and it only takes effect while "Ask in forms" is on.

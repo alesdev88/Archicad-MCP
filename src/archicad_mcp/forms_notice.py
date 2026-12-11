@@ -26,7 +26,9 @@ class FormsNotice(Middleware):
             declared = declares_forms(getattr(params, "capabilities", None))
             server = getattr(context.fastmcp_context, "fastmcp", None)
             setting = getattr(server, "archicad_forms", False)
+            confirm = getattr(server, "archicad_confirm_forms", False)
             print(f"archicad-mcp: client {name} declared forms: "
                   f"{'yes' if declared else 'no'}; Ask in forms: "
-                  f"{'on' if setting else 'off'}", file=sys.stderr, flush=True)
+                  f"{'on' if setting else 'off'}; Confirm in forms: "
+                  f"{'on' if confirm else 'off'}", file=sys.stderr, flush=True)
         return result
