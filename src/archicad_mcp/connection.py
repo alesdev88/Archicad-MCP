@@ -28,6 +28,11 @@ def _tapir_probe(command: str = "GetAddOnVersion") -> dict:
 
 _TAPIR_PROBE = _tapir_probe()
 
+# Element property value reads, by bare name (the official command is
+# API.GetPropertyValuesOfElements): save_first offers a save before them.
+PROPERTY_VALUE_READS = frozenset({"GetPropertyValuesOfElements",
+                                  "GetTypedPropertyValuesOfElements"})
+
 
 class ArchicadUnavailableError(Exception):
     """str(exc) is a user-facing, actionable message."""
@@ -77,8 +82,26 @@ class ArchicadConnection:
         self._command_availability: dict[str, bool] = {}
         self._archicad_version: int | None = None
         self._version_known = False
+        # save_first: the save offer was settled for this connection, and a
+        # command classified write was sent on it (after which it never asks).
+        self.save_checked = False
+        self.wrote = False
+
+    def _before_command(self, command: str) -> None:
+        """Offer the save before a property value read; note a write being sent."""
+        from archicad_mcp.gateway.registry import classify_access
+        if command.split(".")[-1] in PROPERTY_VALUE_READS:
+            if not (self.save_checked or self.wrote):
+                # Imported only here: it imports this module, and a connection
+                # that never asks (the run_script child's) never needs it.
+                from archicad_mcp import save_first
+                save_first.ensure(self)
+        elif classify_access(command) == "write":
+            # Before sending: a write that fails may still have acted.
+            self.wrote = True
 
     def official(self, command: str, parameters: dict | None = None) -> dict:
+        self._before_command(command)
         return self._core.post_command(command, parameters, timeout=self.timeout)
 
     def tapir_available(self) -> bool:
@@ -137,6 +160,7 @@ class ArchicadConnection:
     def tapir(self, command: str, parameters: dict | None = None) -> dict:
         if not self.tapir_available():
             raise ArchicadUnavailableError(tapir_missing_message(self, f"'{command}'"))
+        self._before_command(command)
         return self._core.post_tapir_command(command, parameters, timeout=self.timeout)
 
 
@@ -274,6 +298,11 @@ def get_connection(port: int | None) -> ArchicadConnection:
     # Prefer instances that actually have a project open; a project-less one
     # can't answer anything useful and shouldn't force a 'pick a port' error.
     with_project = [i for i in instances if i.project_open]
+    from archicad_mcp import picker  # imports core.project, which imports this module
+    chosen = picker.pick(with_project)
+    if chosen is not None:
+        _require_usable(next(i for i in with_project if i.port == chosen))
+        return ArchicadConnection(chosen)
     if len(with_project) == 1:
         _require_usable(with_project[0])
         return ArchicadConnection(with_project[0].port)

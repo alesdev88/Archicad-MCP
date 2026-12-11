@@ -22,6 +22,7 @@ from pathlib import Path
 
 import httpx
 
+from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
 from archicad_mcp.tapir_install.release import (
     Asset,
     InstallError,
@@ -189,7 +190,7 @@ def open_bundle(path: Path, platform: str) -> Path | None:
     return None
 
 
-def run(confirm: bool = False, *, prefix: Path | None = None,
+def run(confirm: bool = False, *, ask: ConfirmStep | None = None, prefix: Path | None = None,
         client: httpx.Client | None = None, platform: str | None = None,
         folder: Path | None = None) -> dict:
     """Report what an update would do; with confirm, fetch it and open Desktop's dialog."""
@@ -220,6 +221,13 @@ def run(confirm: bool = False, *, prefix: Path | None = None,
             return {**result, "next_step": (
                 "Call again with confirm=true to download it, check its sha256 and open "
                 "Claude Desktop's install dialog.")}
+        answer = (ask(lambda: (
+            f"Update the Archicad MCP extension from {installed} to {latest.version} "
+            f"({result['size_mb']} MB)? Claude Desktop then shows its install dialog; "
+            "nothing is installed until you accept it there."))
+            if ask is not None else Answer(Outcome.UNAVAILABLE))
+        if not answer.proceeds:
+            return declined_reply(answer)
         path = _fetch_bundle(latest.asset, folder, client)
     finally:
         if own_client:
@@ -234,7 +242,7 @@ def run(confirm: bool = False, *, prefix: Path | None = None,
             "Manage next to Extensions; Settings > Extensions in older versions).")}
     if app is not None:
         result["opened_in"] = str(app)
-    return {**result, "opened": True, "next_step": (
+    return mark({**result, "opened": True, "next_step": (
         f"{app.stem if app is not None else 'Claude Desktop'} should now show its install "
         "dialog. Nothing is installed until you accept it there. Afterwards, check that "
-        "the Office rules folder is still set.")}
+        "the Office rules folder is still set.")}, answer)

@@ -12,7 +12,7 @@ from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp import actions
+from archicad_mcp import actions, ask, save_first
 from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
     PORT_RANGE,
@@ -26,6 +26,7 @@ from archicad_mcp.core.model_summary import model_summary
 from archicad_mcp.core.project import scrub_credentials
 from archicad_mcp.core.query_schema import GroupSpec, groups_to_dicts
 from archicad_mcp.extract import build_snapshot
+from archicad_mcp.forms_notice import FormsNotice
 from archicad_mcp.rules.engine import (
     collision_queries,
     data_needs,
@@ -44,8 +45,9 @@ from archicad_mcp.tapir_requirements import tapir_refusal
 # instead of leaking a protocol-level ToolError. ArchicadUnavailableError is
 # raised by the connection layer (nothing answering); APIErrorBase is the shared
 # base of every multiconn error raised *during* a command (StandardAPIError,
-# TapirCommandError, timeouts, connection drops, ...).
-_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase)
+# TapirCommandError, timeouts, connection drops, ...). PropertyReadStopped is a
+# property read the person cancelled in the save form, or whose save failed.
+_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase, save_first.PropertyReadStopped)
 
 
 def _tool_error(exc: Exception) -> dict:
@@ -119,10 +121,15 @@ def build_server(
     port: int | None = None,
     gdl_workspace: Path | None = None,
     enable_scripts: bool = False,
+    forms: bool = True,
+    confirm_forms: bool = False,
 ) -> FastMCP:
     if mode not in ("verdicts", "full"):
         raise ValueError(f"mode must be 'verdicts' or 'full', got {mode!r}")
     mcp = FastMCP("archicad-mcp")
+    mcp.archicad_forms = forms
+    mcp.archicad_confirm_forms = confirm_forms
+    mcp.add_middleware(FormsNotice())
     loaded = load_rules(rules_dir)
     default_port = port
     # Verdicts mode leaves out the model values a rule's message names.
@@ -165,11 +172,17 @@ def build_server(
               **_tool_meta("List Archicad instances", read_only=True, destructive=False))
     @_guarded
     def list_instances() -> dict:
-        instances = [i.to_dict() for i in discover_instances()]
+        found = discover_instances()
+        instances = [i.to_dict() for i in found]
         if mode == "verdicts":
             # Privacy: verdicts mode must never leak project info to the AI.
             for inst in instances:
                 inst["project_name"] = None
+        else:
+            from archicad_mcp import picker
+            for info, inst in zip(found, instances, strict=True):
+                if picker.is_picked(info):
+                    inst["picked"] = True
         return {"instances": instances}
 
     @mcp.tool(description="Aggregate element counts. by_type is always returned "
@@ -270,13 +283,17 @@ def build_server(
         "deleting a locked element. A project never saved, or made in "
         "an older Archicad, needs File > Save As in Archicad; this tool does no Save As "
         "and says why a save was refused. On Teamwork it saves your local copy and never "
-        "sends. file_updated says whether the file on disk changed."),
+        "sends. file_updated says whether the file on disk changed." + ask.FORM_SENTENCE),
               **_tool_meta("Save the project", read_only=False, destructive=True))
     @_guarded
     def save_project(confirm: bool = False, port: int | None = None) -> dict:
         conn = require_tapir(get_connection(port if port is not None else default_port),
                              "save_project")
-        return _save.save_project(conn, confirm, show_identity=(mode == "full"))
+        result = _save.save_project(conn, confirm, show_identity=(mode == "full"),
+                                    ask=ask.confirm)
+        if result.get("saved"):
+            save_first.remember_saved(conn)
+        return result
 
     @mcp.tool(description="Create an Archicad issue from a rule's failures and attach "
                           "the failing elements (requires Tapir add-on).",
@@ -556,7 +573,11 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,
                         database: dict | None = None, port: int | None = None) -> dict:
-        return _create.create_elements(_conn(port), element_type, items, dry_run,
+        conn = _conn(port)
+        if not dry_run and items:
+            # The Element ID read comes after the create, where the hook never asks.
+            save_first.ensure(conn)
+        return _create.create_elements(conn, element_type, items, dry_run,
                                        records=records, database=database)
 
     from archicad_mcp.core import swept_beam as _swept
@@ -721,12 +742,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "sent. Returns requested; moved, counted from "
                           "Archicad's per-element results; not_moved grouped by "
                           "reason with the GUIDs; and active_window when "
-                          "anything was refused up front.",
+                          "anything was refused up front." + ask.FORM_SENTENCE,
               **_tool_meta("Move elements", read_only=False, destructive=True))
     @_guarded
     def move_elements(guids: list[str], vector: dict, confirm: bool = False,
                       port: int | None = None) -> dict:
-        return _mutate.move_elements(_tapir_conn(port, "move_elements"), guids, vector, confirm)
+        return _mutate.move_elements(_tapir_conn(port, "move_elements"), guids, vector, confirm,
+                                    ask=ask.confirm)
 
     from archicad_mcp.core import modify as _modify
 
@@ -850,12 +872,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "also_deleted: what Archicad deleted with them because it "
                           "belongs to one (a wall's or slab's doors, windows and "
                           "openings, a roof's skylights, the railings on a deleted "
-                          "edge), with the GUIDs.",
+                          "edge), with the GUIDs." + ask.FORM_SENTENCE,
               **_tool_meta("Delete elements", read_only=False, destructive=True))
     @_guarded
     def delete_elements(guids: list[str], confirm: bool = False,
                         port: int | None = None) -> dict:
-        return _mutate.delete_elements(_tapir_conn(port, "delete_elements"), guids, confirm)
+        return _mutate.delete_elements(_tapir_conn(port, "delete_elements"), guids, confirm,
+                                      ask=ask.confirm)
 
     @mcp.tool(description="Return the GUIDs of the elements currently selected in "
                           "Archicad, and 'coverage': 'whole-plan' when read "
@@ -1082,7 +1105,7 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "needs Tapir 1.7.1. Each set's entry says status, held_by and outcome "
         "(would_reserve, already_mine, held_by_others, reserved, failed); for sets "
         "the dry run does know who holds them. A reservation is visible to every "
-        "teammate and blocks their edits until released."),
+        "teammate and blocks their edits until released." + ask.FORM_SENTENCE),
               **_tool_meta("Reserve Teamwork elements and sets", read_only=False,
                            destructive=False))
     @_guarded
@@ -1090,7 +1113,7 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                          object_sets: list[str] | None = None, confirm: bool = False,
                          port: int | None = None) -> dict:
         return _teamwork.reserve_elements(_tapir_conn(port, "reserve_elements"), guids,
-                                          confirm, object_sets)
+                                          confirm, object_sets, ask=ask.confirm)
 
     @mcp.tool(description=(
         "Release elements, and non-element object sets, from your Teamwork "
@@ -1100,7 +1123,7 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "still_mine. Unsent changes on a released element are not lost by this "
         "call; TeamworkSend is the gateway's job. object_sets takes the names "
         "reserve_elements takes; releasing a set sends that set's changes to the "
-        "server first (Archicad does that as part of the release)."),
+        "server first (Archicad does that as part of the release)." + ask.FORM_SENTENCE),
               **_tool_meta("Release Teamwork elements and sets", read_only=False,
                            destructive=False))
     @_guarded
@@ -1108,7 +1131,7 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                          object_sets: list[str] | None = None, confirm: bool = False,
                          port: int | None = None) -> dict:
         return _teamwork.release_elements(_tapir_conn(port, "release_elements"), guids,
-                                          confirm, object_sets)
+                                          confirm, object_sets, ask=ask.confirm)
 
     from archicad_mcp.core import attributes as _attributes
     from archicad_mcp.core import issues as _issues
@@ -1260,22 +1283,40 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "commands when replaced. archicad_version limits it to one version. On macOS "
         "a protected Add-Ons folder brings up the system password dialog; on "
         "Windows it returns the command to run from an administrator terminal. "
-        "Archicad must be restarted afterwards. Needs no running Archicad."),
+        "Archicad must be restarted afterwards. Needs no running Archicad."
+        + ask.FORM_SENTENCE),
         **_tool_meta("Install the Tapir add-on", read_only=False, destructive=True))
     def install_tapir(archicad_version: int | None = None, replace_existing: bool = False,
                       confirm: bool = False) -> dict:
         from archicad_mcp.tapir_install import InstallError
         from archicad_mcp.tapir_install import run as _tapir_run
+        from archicad_mcp.tapir_install.release import load_pinned
+        answers: list[ask.Answer] = []
+
+        def confirm_rows(rows):
+            def message() -> str:
+                lines = [f"Install Tapir {load_pinned().version}?"]
+                lines += [f"Archicad {r.inst.version}: {r.inst.add_ons} ("
+                          f"{'replaces the Tapir there' if r.action == 'replace' else 'new install'})"
+                          for r in rows if r.action in ("install", "replace")]
+                lines.append("Archicad needs a restart to load it.")
+                return "\n".join(lines)
+            answers.append(ask.confirm(message))
+            return rows if answers[-1].proceeds else []
+
         try:
             report = _tapir_run.run(
                 versions={archicad_version} if archicad_version else None,
-                replace=replace_existing, dry_run=not confirm)
+                replace=replace_existing, dry_run=not confirm,
+                confirm_rows=confirm_rows if confirm else None)
         except InstallError as exc:
             return {"error": str(exc)}
+        if answers and not answers[-1].proceeds:
+            return ask.declined_reply(answers[-1])
         result = report.to_dict()
         result["restart_required"] = [o.version for o in report.outcomes if o.installed]
         result["backups"] = [str(o.backup) for o in report.outcomes if o.backup]
-        return result
+        return ask.mark(result, answers[-1]) if answers else result
 
     @mcp.tool(description=(
         "Update this extension to the newest release. Dry run by default: it compares "
@@ -1286,13 +1327,13 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "server runs in, named in opened_in. Never downgrades. Reaches GitHub only when "
         "called, checking its certificate against the system's certificate store. A "
         "server not installed as a Claude Desktop bundle gets the upgrade command "
-        "instead. Needs no running Archicad."),
+        "instead. Needs no running Archicad." + ask.FORM_SENTENCE),
         **_tool_meta("Update this extension", read_only=False, destructive=True))
     def update_extension(confirm: bool = False) -> dict:
         from archicad_mcp import extension_update as _extension_update
         from archicad_mcp.tapir_install import InstallError
         try:
-            return _extension_update.run(confirm=confirm)
+            return _extension_update.run(confirm=confirm, ask=ask.confirm)
         except InstallError as exc:
             return {"error": str(exc)}
 
@@ -1383,14 +1424,14 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                           "and QuitArchicad among others. Refuses without confirm=true; "
                           "the refusal echoes the command and params it would have run. "
                           "Params are validated against the bundled schema where "
-                          "available. Prefer the dedicated tools when one exists.",
+                          "available. Prefer the dedicated tools when one exists." + ask.FORM_SENTENCE,
               **_tool_meta("Run a write API command", read_only=False, destructive=True))
     @_guarded
     def execute_write_api_command(name: str, params: dict | str | None = None,
                                   confirm: bool = False,
                                   port: int | None = None) -> dict:
         return _gateway.execute_write_api_command(
-            registry, lambda: _conn(port), name, params, confirm)
+            registry, lambda: _conn(port), name, params, confirm, ask=ask.confirm)
 
 
 _BANNER_PREFIX = "archicad-mcp:"
@@ -1577,6 +1618,11 @@ def resolve_flag(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes"}
 
 
+def resolve_forms(raw: str | None) -> bool:
+    """False for 0, false, no or off, case-insensitive. Unset or blank is True."""
+    return (raw or "").strip().lower() not in {"0", "false", "no", "off"}
+
+
 def check_script_transport(enable_scripts: bool, mode: str, transport: str,
                            allow_over_http: bool) -> str | None:
     """Why this configuration must not start, or None.
@@ -1625,6 +1671,14 @@ def main() -> None:
                         default=resolve_flag(os.environ.get("ARCHICAD_MCP_SCRIPTS")),
                         help="register run_script and apply_changeset (full mode "
                              "only); they run arbitrary Python on this machine")
+    parser.add_argument("--no-forms", dest="forms", action="store_false",
+                        default=resolve_forms(os.environ.get("ARCHICAD_MCP_FORMS")),
+                        help="show no forms; confirm-gated tools commit on "
+                             "confirm=true as before (use for claude -p)")
+    parser.add_argument("--confirm-forms", dest="confirm_forms", action="store_true",
+                        default=resolve_flag(os.environ.get("ARCHICAD_MCP_CONFIRM_FORMS")),
+                        help="ask in a form before confirm-gated tools commit "
+                             "(needs forms on and a client that shows them)")
     parser.add_argument("--allow-scripts-over-http", action="store_true",
                         help="permit --enable-scripts together with --transport http")
     args, _ = parser.parse_known_args()
@@ -1635,7 +1689,8 @@ def main() -> None:
     rules_dir = resolve_rules_dir(args.rules_dir)
     gdl_workspace = resolve_gdl_workspace(args.gdl_workspace)
     server = build_server(mode=args.mode, rules_dir=rules_dir, port=args.port,
-                          gdl_workspace=gdl_workspace, enable_scripts=args.enable_scripts)
+                          gdl_workspace=gdl_workspace, enable_scripts=args.enable_scripts,
+                          forms=args.forms, confirm_forms=args.confirm_forms)
     start_startup_banner(args.mode, server.archicad_rule_count,
                          server.archicad_rule_errors, gdl_workspace,
                          server.archicad_rule_source, scripts_enabled=args.enable_scripts)

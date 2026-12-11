@@ -43,7 +43,11 @@ def main() -> int:
     from archicad_mcp.scripting.execute import execute, to_jsonable
 
     recorder = Recorder()
-    ac = ScriptAPI(ArchicadConnection(request["port"]), build_registry(), recorder)
+    conn = ArchicadConnection(request["port"])
+    # No MCP session here, so no form can be shown: run_script offered the save
+    # in the server before starting this process.
+    conn.save_checked = True
+    ac = ScriptAPI(conn, build_registry(), recorder)
     outcome = execute(request["code"], ac)
     failed = outcome.error is not None
     reply = {

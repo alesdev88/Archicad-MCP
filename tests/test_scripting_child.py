@@ -115,3 +115,15 @@ def test_a_missing_interpreter_is_an_error_not_an_exception(monkeypatch):
 def test_an_invalid_timeout_is_an_error_not_an_exception():
     reply = run_child("result = 1", PORT, float("nan"))
     assert "error" in reply
+
+
+def test_the_child_never_loads_the_mcp_stack_and_never_offers_a_save():
+    # The child has no MCP session, so it can never show a form: it must not pay
+    # for importing FastMCP, and its connection must never try to ask.
+    code = ("import sys\n"
+            "stack = ('fastmcp', 'mcp', 'anyio', 'starlette', 'uvicorn', "
+            "'archicad_mcp.save_first')\n"
+            "result = [sorted(m for m in stack if m in sys.modules), ac._conn.save_checked]")
+    reply = run_child(code, PORT, 30)
+    assert reply["error"] is None
+    assert reply["result"] == [[], True]

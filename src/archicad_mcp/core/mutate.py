@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from multiconn_archicad.errors import APIErrorBase
 
+from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core.editability import present, refusals
 from archicad_mcp.core.element_data import cap_list, error_fields
+from archicad_mcp.core.project import project_label
 from archicad_mcp.extract import element_payload
 
 
@@ -33,6 +35,18 @@ def _group(reasons: dict[str, str]) -> list[dict]:
             group["not_shown"] = rest
         out.append(group)
     return out
+
+
+def _skipped_line(reasons: dict[str, str]) -> str:
+    """What the form says is left out: reasons and counts, no GUIDs."""
+    if not reasons:
+        return ""
+    groups = "; ".join(f"{g['reason']} ({g['count']})" for g in _group(reasons))
+    return f" {len(reasons)} skipped: {groups}."
+
+
+def _elements(count: int) -> str:
+    return f"{count} element" + ("" if count == 1 else "s")
 
 
 def _outcome(requested: int, key: str, count: int, reasons: dict[str, str],
@@ -90,8 +104,13 @@ def _survivor_reason(response: dict,
             "window's database")
 
 
+def _metres(value) -> str:
+    """A vector component for the move form: numbers short, anything else as given."""
+    return f"{value:g}" if isinstance(value, int | float) else f"{value}"
+
+
 def move_elements(conn: ArchicadConnection, guids: list[str], vector: dict,
-                  confirm: bool = False) -> dict:
+                  confirm: bool = False, ask: ConfirmStep | None = None) -> dict:
     guids = list(dict.fromkeys(guids))
     if not confirm:
         return {"error": f"Refusing to move {len(guids)} element(s) without "
@@ -100,7 +119,15 @@ def move_elements(conn: ArchicadConnection, guids: list[str], vector: dict,
     reasons, window = refusals(conn, guids)
     send = [g for g in guids if g not in reasons]
     moved = 0
+    answer = Answer(Outcome.UNAVAILABLE)
     if send:
+        if ask is not None:
+            answer = ask(lambda: (
+                f"Move {_elements(len(send))} in {project_label(conn)} by "
+                f"x {_metres(vector.get('x', 0))}, y {_metres(vector.get('y', 0))}, "
+                f"z {_metres(vector.get('z', 0))} m?{_skipped_line(reasons)}"))
+            if not answer.proceeds:
+                return declined_reply(answer)
         response = conn.tapir("MoveElements", {"elementsWithMoveVectors": [
             {"elementId": {"guid": g}, "moveVector": vector} for g in send]})
         results = (response or {}).get("executionResults", [])
@@ -113,11 +140,11 @@ def move_elements(conn: ArchicadConnection, guids: list[str], vector: dict,
                 reasons[guid] = f"Archicad refused the move: {error.get('message', error)}"
             else:
                 reasons[guid] = "Archicad returned no result for it, so the move is unconfirmed"
-    return _outcome(len(guids), "moved", moved, reasons, window)
+    return mark(_outcome(len(guids), "moved", moved, reasons, window), answer)
 
 
 def delete_elements(conn: ArchicadConnection, guids: list[str],
-                    confirm: bool = False) -> dict:
+                    confirm: bool = False, ask: ConfirmStep | None = None) -> dict:
     guids = list(dict.fromkeys(guids))
     if not confirm:
         return {"error": f"Refusing to delete {len(guids)} element(s) without "
@@ -128,7 +155,15 @@ def delete_elements(conn: ArchicadConnection, guids: list[str],
     deleted = 0
     stopped = None
     response: dict = {}
+    answer = Answer(Outcome.UNAVAILABLE)
     if send:
+        if ask is not None:
+            answer = ask(lambda: (
+                f"Delete {_elements(len(send))} in {project_label(conn)}? Any "
+                "doors, windows and openings hosted in them are deleted too. This cannot "
+                f"be undone from here.{_skipped_line(reasons)}"))
+            if not answer.proceeds:
+                return declined_reply(answer)
         try:
             response = conn.tapir("DeleteElements", {"elements": element_payload(send)})
         except (APIErrorBase, ArchicadUnavailableError) as exc:
@@ -143,7 +178,8 @@ def delete_elements(conn: ArchicadConnection, guids: list[str],
                 reasons[guid] = refused.get(guid, survivor)
             else:
                 deleted += 1
-    result = _outcome(len(guids), "deleted", deleted, reasons, window, stopped)
+    result = mark(_outcome(len(guids), "deleted", deleted, reasons, window, stopped),
+                  answer)
     along = _dependents(response or {})
     if along:
         shown, rest = cap_list(along)

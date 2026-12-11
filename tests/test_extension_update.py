@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastmcp import Client
 
-from archicad_mcp import extension_update
+from archicad_mcp import ask, extension_update
 from archicad_mcp.extension_update import bundle_version, host_app, open_bundle, run
 from archicad_mcp.server import build_server
 from archicad_mcp.tapir_install.release import InstallError
@@ -378,7 +378,7 @@ async def test_the_tool_only_acts_when_confirmed(monkeypatch, args, confirm):
         return {"dry_run": not kw["confirm"]}
     monkeypatch.setattr(extension_update, "run", fake_run)
     assert await _call(args) == {"dry_run": not confirm}
-    assert seen == {"confirm": confirm}
+    assert seen == {"confirm": confirm, "ask": ask.confirm}
 
 
 async def test_the_tool_returns_a_failure_as_an_error(monkeypatch):

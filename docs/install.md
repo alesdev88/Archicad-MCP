@@ -151,6 +151,17 @@ uv tool install archicad-mcp-server
 claude mcp add archicad -- archicad-mcp --mode full
 ```
 
+`claude -p` and other unattended runs declare forms but cannot answer them, so
+every form that is shown comes back cancelled. Confirmation forms are off by
+default, so confirm-gated writes commit on `confirm=true` as before. The project
+picker and the save offer still show: on Archicad 29 every call that reads
+element property values stops at the save offer (element data, most rules,
+`run_script`, a `modify_elements` dry run), and a call without `port` while
+several projects are open fails with "No project was chosen". With
+`--confirm-forms` on as well, every confirm-gated write is refused too. Add
+`--no-forms` for those:
+`claude mcp add archicad -- archicad-mcp --mode full --no-forms`.
+
 ### ChatGPT desktop app and Codex
 
 The Codex app is now part of OpenAI's ChatGPT desktop app (macOS and Windows).
@@ -329,6 +340,8 @@ missing, which tools degrade and the install command.
 | `--host` | n/a | `127.0.0.1` | Bind address, `--transport http` only |
 | `--http-port` | n/a | `8000` | Listen port, `--transport http` only. Not the Archicad port |
 | `--enable-scripts` | `ARCHICAD_MCP_SCRIPTS` | off | Expose `run_script` and `apply_changeset` ([Scripting](scripting.md)) |
+| `--no-forms` | `ARCHICAD_MCP_FORMS` | on | Ask you in forms (project picker, save before a property read on Archicad 29). Off with `--no-forms` or `ARCHICAD_MCP_FORMS=false` (also `0`, `no`, `off`); the extension's **Ask in forms** setting sets it |
+| `--confirm-forms` | `ARCHICAD_MCP_CONFIRM_FORMS` | off | Also ask in a form before a confirm-gated tool commits. On with `--confirm-forms` or `ARCHICAD_MCP_CONFIRM_FORMS=true` (also `1`, `yes`); the extension's **Confirm changes in forms** setting sets it. Needs forms on and a client that shows them |
 | n/a | `ARCHICAD_MCP_MAX_PROPERTY_ELEMENTS` | `5000` | Refuse property reads spanning more elements than this |
 
 | `--mode` | Tools exposed |

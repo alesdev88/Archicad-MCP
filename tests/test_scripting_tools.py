@@ -5,7 +5,9 @@ import pytest
 from fastmcp import Client
 
 import archicad_mcp.scripting.tools as tools_mod
+from archicad_mcp import ask
 from archicad_mcp.connection import ArchicadConnection, InstanceInfo
+from archicad_mcp.save_first import READ_WITHOUT_SAVING
 from archicad_mcp.server import (
     build_server,
     check_script_transport,
@@ -14,6 +16,7 @@ from archicad_mcp.server import (
 )
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
+from tests.form_fakes import Forms, pick
 
 
 async def _names(**kwargs):
@@ -210,3 +213,97 @@ def test_a_result_note_is_passed_through(wired):
     out = tools_mod.execute_script(tools_mod.ChangesetStore(), "c", None, 120, 20000)
     assert out["result"] == "{(1, 2): 3}"
     assert "could not be converted" in out["result_note"]
+
+
+# ---------- apply_changeset asks in a form before it writes ----------
+
+# The replays report Archicad 29, so run_script first offers a save (save_first);
+# reading without saving is remembered for the session, and apply does not ask again.
+SKIP_SAVE = pick(READ_WITHOUT_SAVING)
+
+
+def _offered_save(shown) -> bool:
+    return shown.options is not None and READ_WITHOUT_SAVING in shown.options
+
+
+async def _plan_and_apply(wired, monkeypatch, forms, applies=1, *, other=None,
+                          build=None):
+    """Plan one changeset, apply it `applies` times; returns (results, written, cs_id)."""
+    fake_run, _ = wired
+    fake_run({"result": None, "stdout": "", "error": None, "traceback": None,
+              "operations": [{"kind": "props", "writes": [_write("w-1"), _write("w-2")]},
+                             {"kind": "command", "name": "MoveElements", "params": {}}],
+              "skipped": []})
+    written = []
+    official = dict(api_replays.OFFICIAL)
+    official["API.SetPropertyValuesOfElements"] = lambda p: (
+        written.extend(p["elementPropertyValues"])
+        or {"executionResults": [{"success": True}] * len(p["elementPropertyValues"])})
+    apply_core = FakeCore(official=official, tapir=dict(api_replays.TAPIR))
+    monkeypatch.setattr(tools_mod, "open_connection",
+                        lambda port: ArchicadConnection(port, core=apply_core))
+    results = []
+    async with Client(build or build_server(mode="full", enable_scripts=True, confirm_forms=True),
+                      elicitation_handler=forms) as client:
+        planned = json.loads((await client.call_tool(
+            "run_script", {"code": "x"})).content[0].text)
+        cs_id = planned["changeset"]["id"]
+        if other is not None:  # the project changes after planning
+            monkeypatch.setattr(tools_mod, "probe_port", lambda port: other)
+        for _ in range(applies):
+            results.append(json.loads((await client.call_tool(
+                "apply_changeset",
+                {"changeset_id": cs_id, "confirm": True})).content[0].text))
+    return results, written, cs_id, apply_core
+
+
+async def test_apply_accepted_in_the_form_applies(wired, monkeypatch):
+    forms = Forms(SKIP_SAVE, "accept")
+    (done,), written, cs_id, _ = await _plan_and_apply(wired, monkeypatch, forms)
+    assert done["applied"] == 2 and done["confirmed_in_form"] is True
+    assert len(written) == 2
+    assert _offered_save(forms.shown[0]) and len(forms.shown) == 2
+    message = forms.shown[1].message
+    assert cs_id in message and "Test House" in message
+    assert "2 property value(s) on 2 element(s)" in message
+    assert "MoveElements" in message
+
+
+async def test_apply_declined_writes_nothing_and_keeps_the_changeset(wired, monkeypatch):
+    forms = Forms(SKIP_SAVE, "decline", "accept")
+    (first, second), written, _, _ = await _plan_and_apply(
+        wired, monkeypatch, forms, applies=2)
+    assert first == {"declined": True, "note": ask.DECLINED_NOTE}
+    assert second["applied"] == 2 and second["confirmed_in_form"] is True
+    assert len(written) == 2  # only the accepted call wrote
+
+
+async def test_apply_with_a_changed_project_never_asks(wired, monkeypatch):
+    forms = Forms(SKIP_SAVE, "accept")
+    other = InstanceInfo(port=19723, version=29, build=5101, project_name="Other",
+                         tapir_available=True, tapir_version="1.5.9")
+    (out,), written, _, _ = await _plan_and_apply(wired, monkeypatch, forms, other=other)
+    assert "Nothing was written" in out["error"]
+    # Only run_script's save offer: apply refused before any form.
+    assert [_offered_save(s) for s in forms.shown] == [True] and written == []
+
+
+async def test_apply_without_forms_applies_as_today(wired, monkeypatch):
+    (done,), written, _, core = await _plan_and_apply(wired, monkeypatch, None)
+    assert done["applied"] == 2 and len(written) == 2 and "confirmed_in_form" not in done
+    # Exactly today's calls: neither the form's label (GetProductInfo and a second
+    # GetProjectInfo) nor the save offer adds one without forms.
+    assert [name for name, _ in core.calls] == [
+        "API.IsAddOnCommandAvailable", "GetProjectInfo",    # the identity check
+        "API.SetPropertyValuesOfElements", "API.GetPropertyIds",
+        "API.GetPropertyValuesOfElements",                  # the readback
+        "MoveElements"]
+
+
+async def test_apply_when_the_form_fails_writes_nothing(wired, monkeypatch):
+    forms = Forms(SKIP_SAVE, "raise", "accept")
+    (first, second), written, _, _ = await _plan_and_apply(
+        wired, monkeypatch, forms, applies=2)
+    assert first["note"] == ask.FAILED_NOTE and "applied" not in first
+    assert second["applied"] == 2
+    assert len(written) == 2
