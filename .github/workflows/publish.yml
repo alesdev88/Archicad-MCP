@@ -226,6 +226,19 @@ jobs:
       # changing while it is in preview, so the version that works is the one
       # matching the registry as it is today, not as it was at the last release.
       #
+      # Today means its newest release that actually has the binary, though,
+      # not the one GitHub calls latest. A release can exist without the files
+      # its build was meant to attach: on 11.12.2026 the registry's v1.8.25 was
+      # published empty because its build failed, so releases/latest/download
+      # answered with a 404 page, tar said "not in gzip format", and the v1.6.0
+      # publish broke on a download that never existed. So gh, which can read
+      # a release's file list before fetching anything, walks the releases
+      # newest first, skipping prereleases as latest does, takes the first one
+      # carrying this runner's archive and prints which tag that was. When none
+      # of the last five has it, the cause is not one failed build but a
+      # renamed or retired archive, and the step stops with an error rather
+      # than reaching further back for a publisher older than the registry.
+      #
       # Last, so that nothing else in the release depends on it. A failure here
       # leaves the GitHub release intact and correct, which is what every
       # install path other than the registry uses, and re-running the job
@@ -236,6 +249,27 @@ jobs:
       - name: Publish to the MCP registry
         if: env.PRERELEASE == 'false'
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          repo=modelcontextprotocol/registry
+          asset="mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
+          tags="$(gh release list --repo "$repo" --exclude-drafts --exclude-pre-releases \
+            --limit 5 --json tagName --jq '.[].tagName')"
+          tag=""
+          for candidate in $tags; do
+            if gh release view "$candidate" --repo "$repo" --json assets --jq '.assets[].name' \
+                 | grep -qxF "$asset"; then
+              tag="$candidate"
+              break
+            fi
+            echo "$repo $candidate has no $asset, trying the release before it"
+          done
+          if [[ -z "$tag" ]]; then
+            echo "::error::none of the last 5 releases of $repo has $asset" >&2
+            exit 1
+          fi
+          echo "mcp-publisher from $repo $tag"
+          gh release download "$tag" --repo "$repo" --pattern "$asset"
+          tar xzf "$asset" mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
+        env:
+          GH_TOKEN: ${{ github.token }}
