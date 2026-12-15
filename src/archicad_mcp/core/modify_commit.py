@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.connection import COMMIT_ERRORS, ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core import modify_fields as mf
 from archicad_mcp.core.element_data import (
     FAILURE_SAMPLE,
@@ -58,7 +58,8 @@ from archicad_mcp.core.part_placement import write_leaf_state
 from archicad_mcp.extract import PROPERTY_FETCH_CHUNK
 from archicad_mcp.gateway.registry import build_registry
 
-_ERRORS = (APIErrorBase, ArchicadUnavailableError)
+# A stopped readback is recorded like an API error, so the report survives.
+_ERRORS = COMMIT_ERRORS
 SET_DETAILS = "SetDetailsOfElements"
 MOVE = "MoveElements"
 SUSPEND = "SetSuspendGroupsMode"
@@ -178,7 +179,7 @@ def undo_step_check(conn: ArchicadConnection, plan: Plan, planned: list[Planned]
             needed.setdefault(MOVE, []).append(p.guid)
         if p.command is not None:
             needed.setdefault(p.command, []).append(p.guid)
-    order = [SET_DETAILS, MOVE, *dict.fromkeys(mf.TYPE_COMMANDS.values())]
+    order = [SET_DETAILS, MOVE, *mf.MODIFY_COMMANDS]
     commands = [c for c in order if c in needed]
     runnable = batch_commands()
     for command in commands:
@@ -592,7 +593,7 @@ def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) ->
     run.batches(SET_DETAILS, setdetails_order(common),
                 lambda batch: {"elementsWithDetails": [_setdetails_item(p) for p in batch]})
     _move_back(run, plan)
-    for command in dict.fromkeys(mf.TYPE_COMMANDS.values()):
+    for command in mf.MODIFY_COMMANDS:
         ready = []
         for p in (p for p in plan.planned if p.command == command):
             reason = _blocked(run, p.guid, command)

@@ -6,11 +6,25 @@ script would take the server with it.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import sys
 
 STDERR_TAIL = 2000
+
+
+def clear_palette(port: int) -> None:
+    """Put the Tapir Palette back after a child that could not: a killed or crashed
+    script shows its spinner and Stop button until something ends them (Tapir 3.0.0
+    clears only the scripts it started itself). Best effort."""
+    from archicad_mcp.connection import ArchicadConnection
+    from archicad_mcp.scripting.api import SHOW_PROGRESS
+    # Cleanup must never turn into the error reported.
+    with contextlib.suppress(Exception):
+        conn = ArchicadConnection(port, timeout=3.0)
+        if conn.tapir_command_available(SHOW_PROGRESS):
+            conn.tapir(SHOW_PROGRESS, {"end": True})
 
 
 def run_child(code: str, port: int, timeout_s: float) -> dict:
@@ -31,6 +45,7 @@ def run_child(code: str, port: int, timeout_s: float) -> dict:
     except subprocess.TimeoutExpired:
         # subprocess.run has already killed the child. Its captured print
         # output died with it, because the runner buffers it.
+        clear_palette(port)
         return {"error": f"script timed out after {timeout_s:g} s and was stopped"}
     except (OSError, ValueError) as exc:
         # The interpreter could not be started, or the timeout was not a
@@ -41,6 +56,7 @@ def run_child(code: str, port: int, timeout_s: float) -> dict:
     except ValueError:
         reply = None
     if not isinstance(reply, dict):
+        clear_palette(port)
         return {"error": f"script process exited with code {proc.returncode} "
                          "without a reply",
                 "stderr": (proc.stderr or "")[-STDERR_TAIL:]}

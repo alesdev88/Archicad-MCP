@@ -873,6 +873,85 @@ and the model was not saved.
 Not run: the undo step's name in Archicad's Edit menu, a summary or table over more than
 the ceiling, a curtain wall class change with pending panel changes in one call, Archicad 30.
 
+## Tapir 3.0.0: the sync and the new uses, 14 and 15.12.2026
+
+The definitions synced from the 3.0.0 tag (released 14.12.2026, a major release by
+Tapir's label, not by a removal). 846 stock Tapir commands, four of them new
+(`GetAppCommands`, `ExecuteAppCommand`, `ShowScriptProgress`, `TestProgressRing`), none
+removed; no input or output field removed; 50 commands take new inputs. The gateway reaches
+920 (401 reads, 519 writes). The four are labelled 3.0.0 and absent from 2.2.0, so no label
+needs correcting. `install_tapir` pins 3.0.0 (the AC29 and AC30 Mac sizes and sha256 equal
+GitHub's digests). What matters here:
+
+- **A read the person stops:** Tapir 3.0.0 keeps the palette's progress turning during long
+  reads and writes, and Esc or its Stop button stops them (`CommandCancel.hpp`). A stopped read
+  answers what it had read with `cancelled: true`, its lists shorter than the input; a stopped
+  change is rolled back and answers an error ("The command was stopped with ..."). Many tools
+  pair answers with their input by position, so a short list would have been taken for a whole
+  one: a stopped `GetElementsByType` could even count a layer empty before a delete. The
+  connection now raises `CommandStopped` for the eleven reads whose answer's top level has
+  `cancelled` as `#/CancelledFlag`, also through a shared definition: `FilterElements`,
+  `GetDetailsOfElements`, the 2D and 3D bounding boxes, `GetGDLParametersOfElements`,
+  `GetPropertyValuesOfElements`, `GetClassificationsOfElements`, `GetAllElements`,
+  `GetElementsByType`, `GetElementsInCreationOrder` and `GetElementsInDrawOrder`. It is not an
+  API error, so no except clause that skips a check swallows it; a tool answers an error
+  naming the stop. The commits of `modify_elements`, `set_element_data` and `apply_favorites`
+  catch it like an API error, and `delete_elements` around its read after the delete, so a
+  readback stopped after the writes still reports what landed, as unconfirmed. A stopped
+  change stays the API error Tapir answers, which every commit already records under
+  `stopped`. The pickers' own `cancelled` (Escape instead of a click) stays an answer. Not
+  tried live: a read long enough to stop on MCP-Test.
+- **Gated on the installed Tapir:** `modify_elements` refuses before 3.0.0 the new fields
+  (`FIELD_SINCE`: a beam's `holeDefaults`, a column's `zoneRel`, a hatch's area text and contour
+  weight, a polyline's `lineCategory`, a railing's `defaultNode` and `defaultSegment`, a curtain
+  wall's frames, borders and `zoneRel`) and, new, the keys added inside older fields
+  (`SUBFIELD_SINCE`: a dimension's `textBox.useLeaderLine` and `layerId`, 24 keys of a label's
+  `symbolStyle`, a mesh's `floorFill.use3DHatching`, a railing's node and segment models, a
+  stair part's `libraryPartGuid`). A test checks every gated path against the definitions.
+- **Picked up from the schemas, no code:** `create_elements` takes the new fields of 50
+  commands (line categories, a column's zone relation, a shell's junction order, stair part
+  library parts, Symbol label styles and more).
+
+Live, 15.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir 3.0.0),
+on elements made for the check and deleted after it. The model held its wall and window before
+and after, and was not saved. Scripts and answers are in the vault's
+`payload/tapir-300-live/`.
+
+- All 846 stock commands are registered; only the fork's `GetStairBoundaries` is not.
+- A polyline's `lineCategory`, a column's `zoneRel` and a hatch's `areaTextPen` landed at
+  create and through `modify_elements`, and read back.
+- **`undo_last_change`:** Edit > Undo is command 769 and Redo 770 (developer and product 0);
+  1025 and 1026 are the text editor's. A column was undone and redone. The menu text names the
+  step ("Undo Create Column / Ground Floor", "Undo ModifyHatches / Ground Floor"). A polyline
+  drawn between the dry run and the confirm made the confirm refuse. **Trap:** two columns made
+  one after the other were both "Undo Create Column / Ground Floor", so Tapir's text guard let
+  the second one be undone; the tool's description says so.
+- **A wall with openings:** a wall with a door and a window came in as one step ("Undo
+  create_elements / Ground Floor"); the door's owner was the new wall; one Undo took all three
+  back. **Trap:** a door at `centerOffset` 40 on a 4 m wall was created without an error, so
+  nothing rolled back; `create_elements` now holds back a straight wall whose opening's centre
+  lies off it.
+- **Curtain wall settings:** `zoneRel`, `distanceInside`, a partial `boundaryFrame` (angle and
+  one contour value; the rest kept) and `frameCutLineTypeId` by name landed and read back. A
+  call with class lists and other settings together is refused with the reason.
+- **`run_script` and the palette:** with the palette closed `ShowScriptProgress` answered
+  `shown: false` and the script ran on. With it open, Stop pressed after 36 s ended the script
+  at its next call (round 71) with `ScriptStopped`, no changeset, and the palette put back.
+  That run asked before each call; a review then found in Tapir's source that a Stop no ask
+  answers within a second is forgotten for a script Tapir did not start (`StopGrace`,
+  `ForceScriptStop`), so the asks now come from a thread every 0.3 s. Checked live again with a
+  script that waits 2.5 s between calls: Stop pressed during a wait was caught by the thread,
+  the script ended at its next call (12.8 s, round 5), no changeset.
+- **Live suite:** 17 passed, 4 skipped.
+
+A review of the branch found four more things, fixed before commit: the element listings were
+missing from the stoppable reads (see above); a stopped readback lost a commit's report; the
+script Stop could be forgotten (see above); a killed script left the palette showing it, now
+put back by the server. It also found that `ModifyCurtainWalls` took its display fields only
+from Tapir 2.0.1; they are gated.
+
+Not run: a stop of a long read, Archicad 30, an older Tapir against the new gates.
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

@@ -163,8 +163,12 @@ On Tapir 2.2.0 a curtain wall takes `frameClasses` and `panelClasses`: its custo
 classes (4 and up) and its panel classes (1 and up), each picked by `classIndex` or
 `className`, with only the given fields changed (a frame contour's `a1`, `a2`, `b1`,
 `b2`; a panel's `thickness` and surfaces, by name or GUID). Every frame or panel of the
-class in that curtain wall takes the change. No other curtain wall field goes through
-this tool; `ModifyCurtainWalls` is in the gateway. Live on Archicad 29, frame contours
+class in that curtain wall takes the change. A curtain wall's other settings go through
+`ModifyCurtainWalls`, in a call that names no class list (one command per element): its
+height, bottom `zCoordinate` (absolute, it picks the story), side, offset, nominal width,
+patterns, pens and line types (by name), and from Tapir 3.0.0 its `boundaryFrame` and
+`cornerFrame`, `zoneRel`, `distanceInside` and `distanceOutside`. Its `coordinates` and
+`cells` are not read back. Live on Archicad 29, frame contours
 and panel thickness landed and read back; a panel class surface did not: Archicad
 accepted it and applied nothing, and the commit lists it under `failed`.
 
@@ -264,6 +268,19 @@ elements. From Tapir 2.2.0 items take `drawIndex`, the Display Order level (1 to
 columns take their end cuts, and walls a polygonal outline (`geometryType`
 Polygonal with `polygonOutline` and `polygonArcs`).
 
+From Tapir 3.0.0 a wall item may carry `openings`: door and window items as
+`create_elements` takes them for those types, each with `kind` `door` or `window`
+and without `ownerWallId`. The walls and their openings go as one `ExecuteCommands`
+call, one undo step: `CreateWalls`, then `CreateDoors` and `CreateWindows`, each
+opening's wall taken from the first answer (`resultOf`). It is all or nothing: if
+any of them fails, Archicad keeps none, and `failed` names the wall item and the
+opening. An opening that cannot be sent (its schema, an unknown favourite or library
+part, or a centre off its straight wall, which Archicad would place all the same)
+holds back its wall and the wall's other openings. Openings take no `placement`
+(its leaves are a write of their own), need the floor plan as the current window,
+and do not go into another database. The reply adds `openings` (item index,
+opening, kind, wall GUID, GUID) and `one_undo_step`.
+
 `create_swept_beam`, `create_road_marking` and `create_road_arrow` place GDL objects
 of this project along a path or an existing element: a beam swept along a 3D path
 ([Swept Beam](swept-beam.md)), road markings draped over slabs and meshes
@@ -323,6 +340,16 @@ elements into view. Needs Tapir 1.7.2.
 `get_selection`, `set_selection` and `clear_selection` read and set the
 selection.
 
+`undo_last_change` takes back the last step, as Edit > Undo, or with `redo=true`
+redoes it (Tapir 3.0.0's `GetAppCommands` and `ExecuteAppCommand`). Without
+`confirm` it returns `menu_text`, the menu item as Archicad shows it now, which names
+the step ("Undo create_elements / Ground Floor"). Called with `confirm=true` and that
+`menu_text`, it runs the item only while the menu still says it, so a step of another
+name made in between is not taken back; two steps of the same name (two columns
+created one after the other) cannot be told apart. One step per call; the reply gives
+`undo_now` and `redo_now`, the steps Undo and Redo would take next. The menu items are
+found by their command ids, so it works in any Archicad language.
+
 ## Issues, output and Teamwork
 
 `list_issues`, `create_issue`, `add_issue_comment`, `attach_elements_to_issue`,
@@ -370,8 +397,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-916 commands with the Tapir 2.2.0 definitions (73 official, 843 Tapir), 400
-reads and 516 writes. The write half needs `confirm=true`, because it can reach
+920 commands with the Tapir 3.0.0 definitions (73 official, 847 Tapir), 401
+reads and 519 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`; its form shows the command and its
 parameters (only with **Confirm changes in forms** on). The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)

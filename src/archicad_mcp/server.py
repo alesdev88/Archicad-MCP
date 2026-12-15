@@ -17,6 +17,7 @@ from archicad_mcp.connection import (
     NO_OPEN_PROJECT_CODE,
     PORT_RANGE,
     ArchicadUnavailableError,
+    CommandStopped,
     InstanceInfo,
     discover_instances,
     get_connection,
@@ -47,7 +48,9 @@ from archicad_mcp.tapir_requirements import tapir_refusal
 # base of every multiconn error raised *during* a command (StandardAPIError,
 # TapirCommandError, timeouts, connection drops, ...). PropertyReadStopped is a
 # property read the person cancelled in the save form, or whose save failed.
-_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase, save_first.PropertyReadStopped)
+# CommandStopped is a Tapir command the person stopped in Archicad (Tapir 3.0.0).
+_HANDLED_ERRORS = (ArchicadUnavailableError, APIErrorBase, save_first.PropertyReadStopped,
+                   CommandStopped)
 
 
 def _tool_error(exc: Exception) -> dict:
@@ -568,7 +571,14 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "layout's, section's or other view's database instead of the active window's; "
         "on Tapir 2.1.0 and newer it also puts level dimensions into a floor plan, "
         "worksheet or detail. From Tapir 2.2.0 an item takes drawIndex, its Display "
-        "Order level (1 to 14), in the same undo step."),
+        "Order level (1 to 14), in the same undo step. From Tapir 3.0.0 a wall item may "
+        "carry openings: door and window items as this tool takes them for those types, "
+        "each with kind 'door' or 'window' and without ownerWallId (no placement). The "
+        "walls and their openings then go as one ExecuteCommands call, one undo step, "
+        "all or nothing: if any fails, Archicad keeps none of them, and failed names the "
+        "wall item and opening. Only with the floor plan as the current window; an "
+        "opening that cannot be sent holds back its wall. The reply adds openings (item "
+        "index, opening, kind, wall GUID, GUID) and one_undo_step."),
               **_tool_meta("Create elements", read_only=False, destructive=True))
     @_guarded
     def create_elements(element_type: str, items: list[dict], dry_run: bool = True,
@@ -776,7 +786,10 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "2.0.2 Archicad applied no class change, which comes back under failed). From Tapir "
         "2.2.0 a curtain wall takes frameClasses and panelClasses (ModifyCurtainWallClasses, "
         "each class by classIndex or className; every frame or panel of the class takes the "
-        "change) and no other field of its own. A panel or a picture takes no story, "
+        "change); its other settings go through ModifyCurtainWalls in a call without the "
+        "class lists (height, zCoordinate, flipped, offset, nominalWidth, pens and line "
+        "types, and from Tapir 3.0.0 boundaryFrame, cornerFrame, zoneRel, distanceInside, "
+        "distanceOutside). A panel or a picture takes no story, "
         "layer, draw_order or id. Archicad cannot change a picture in place: a picture the "
         "call changes is replaced by a new one with a new GUID, losing its labels, "
         "dimensions, properties and classifications, so a commit replaces pictures only "
@@ -855,6 +868,26 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         return _favorites.apply_favorites(
             _tapir_conn(port, "apply_favorites"), guids, favorite, settings,
             classifications, categories, properties, keep, to_defaults, dry_run)
+
+    @mcp.tool(description=(
+        "Take back the last step in Archicad, as Edit > Undo, or with redo=true the last "
+        "undo, as Edit > Redo (Tapir 3.0.0). CONFIRM-GATED: without confirm=true it only "
+        "returns menu_text, the menu item as Archicad shows it now, which names the step "
+        "(e.g. 'Undo ModifyWalls / Ground Floor'); check that it is the step to take back, "
+        "then call with confirm=true and that menu_text. It runs the item only while the "
+        "menu still says it, so a step of another name the person or another tool made in "
+        "between is not taken back; two steps of the same name (two columns created one "
+        "after the other) cannot be told apart. One step per call. Returns ran, and undo_now and redo_now, the next "
+        "steps Undo and Redo would take (null when none). A modify_elements commit with "
+        "one_undo_step=true is one step; otherwise each Tapir command a tool sends can be "
+        "a step of its own, so check undo_now before taking back more." + ask.FORM_SENTENCE),
+              **_tool_meta("Undo the last step", read_only=False, destructive=True))
+    @_guarded
+    def undo_last_change(confirm: bool = False, redo: bool = False,
+                         menu_text: str | None = None, port: int | None = None) -> dict:
+        from archicad_mcp.core.undo import undo_last_change as _undo
+        return _undo(_tapir_conn(port, "undo_last_change"), confirm, redo, menu_text,
+                     ask=ask.confirm)
 
     @mcp.tool(description="Delete elements. IRREVERSIBLE. Refuses without confirm=true. "
                           "Archicad deletes only elements in the database of the "

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.connection import COMMIT_ERRORS, ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core.attributes import tapir_attributes
 from archicad_mcp.core.element_data import cap_list, error_fields, group_failures
 from archicad_mcp.core.favorites import (
@@ -29,7 +29,8 @@ from archicad_mcp.extract import PROPERTY_FETCH_CHUNK, resolve_property_ids
 
 DETAIL_FIELDS = ["type", "id", "layerIndex", "drawIndex", "details"]
 ELEMENT_ID = "General_ElementID"
-_ERRORS = (APIErrorBase, ArchicadUnavailableError)
+# A stopped readback is recorded like an API error, so the report survives.
+_ERRORS = COMMIT_ERRORS
 # Library part identity GUIDs change with the part; its name says the same.
 _LEFT_OUT = frozenset({"ownUnID", "parentUnID"})
 _MESSAGES = {

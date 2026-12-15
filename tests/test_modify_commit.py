@@ -712,3 +712,19 @@ def test_stair_settings_no_read_holds_are_counted_as_unverified():
     assert out["modified"] == 1
     assert out["unverified"] == {"treadDepthLocked": 1, "treads": 1}
     assert "not_applied" not in out
+
+
+def test_a_stopped_readback_still_reports_the_commit():
+    # Tapir 3.0.0: a GetDetailsOfElements the person stops answers cancelled true. The
+    # writes have landed; the report lists the elements as unconfirmed and the stop.
+    project = ModifyProject(version="3.0.0")
+    conn = project.connect()
+    original = conn._core.tapir_responses["GetDetailsOfElements"]
+
+    def details(params):
+        if any(name.startswith("Modify") for name, _ in project.core.calls):
+            return {"detailsOfElements": [], "cancelled": True}
+        return original(params)
+    conn._core.tapir_responses["GetDetailsOfElements"] = details
+    out = modify_elements(conn, [{"guid": "CW-1", "zoneRel": "None"}], dry_run=False)
+    assert out["unconfirmed"]["count"] == 1 and "stopped" in out["stopped"]["message"]

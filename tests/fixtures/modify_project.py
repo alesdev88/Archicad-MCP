@@ -37,6 +37,7 @@ LIST_KEYS = {
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
     "ModifyCurtainWallPanels": "panelsWithDetails",
     "ModifyCurtainWallClasses": "curtainWallsWithClasses",
+    "ModifyCurtainWalls": "curtainWallsWithDetails",
 }
 # The key an item names its element by, where it is not elementId.
 ID_KEYS = {"ModifyCurtainWallPanels": "panelId"}

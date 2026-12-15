@@ -247,7 +247,8 @@ def error_fields(exc: APIErrorBase | ArchicadUnavailableError) -> dict:
     """{"code", "message"} of an error that stopped a write run."""
     if isinstance(exc, APIErrorBase):
         return {"code": getattr(exc, "code", None), "message": exc.message}
-    return {"code": None, "message": str(exc)}
+    return {"code": getattr(exc, "code", None),
+            "message": getattr(exc, "message", None) or str(exc)}
 
 
 # A wildcard reads every parameter of every element: hundreds of values per

@@ -83,6 +83,7 @@ LIST_KEYS: dict[str, str] = {
     "ModifyRadialDimensions": "radialDimensionsWithDetails",
     "ModifyCurtainWallPanels": "panelsWithDetails", "ModifyPictures": "picturesWithDetails",
     "ModifyCurtainWallClasses": "curtainWallsWithClasses",
+    "ModifyCurtainWalls": "curtainWallsWithDetails",
 }
 
 # The key a command's item names its element by, where it is not elementId.
@@ -130,6 +131,70 @@ FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
     ("ModifyColumns", "endCut"): (2, 2, 0),
     ("ModifyWalls", "polygonOutline"): (2, 2, 0),
     ("ModifyWalls", "polygonArcs"): (2, 2, 0),
+    ("ModifyBeams", "holeDefaults"): (3, 0, 0),
+    ("ModifyColumns", "zoneRel"): (3, 0, 0),
+    ("ModifyHatches", "areaTextLeaderLine"): (3, 0, 0),
+    ("ModifyHatches", "areaTextPen"): (3, 0, 0),
+    ("ModifyHatches", "areaTextSize"): (3, 0, 0),
+    ("ModifyHatches", "contourPenWeight"): (3, 0, 0),
+    ("ModifyPolylines", "lineCategory"): (3, 0, 0),
+    ("ModifyRailings", "defaultNode"): (3, 0, 0),
+    ("ModifyRailings", "defaultSegment"): (3, 0, 0),
+    # ModifyCurtainWalls came in 1.8.0 with geometry and patterns only; read from the
+    # definitions at the release tags.
+    ("ModifyCurtainWalls", "aboveViewLinePen"): (2, 0, 1),
+    ("ModifyCurtainWalls", "aboveViewLineTypeId"): (2, 0, 1),
+    ("ModifyCurtainWalls", "belowViewLinePen"): (2, 0, 1),
+    ("ModifyCurtainWalls", "belowViewLineTypeId"): (2, 0, 1),
+    ("ModifyCurtainWalls", "cutProjectionMode"): (2, 0, 1),
+    ("ModifyCurtainWalls", "displayOption"): (2, 0, 1),
+    ("ModifyCurtainWalls", "flipped"): (2, 0, 1),
+    ("ModifyCurtainWalls", "frameCutLinePen"): (2, 0, 1),
+    ("ModifyCurtainWalls", "frameCutLineTypeId"): (2, 0, 1),
+    ("ModifyCurtainWalls", "isAutoOnStoryVisibility"): (2, 0, 1),
+    ("ModifyCurtainWalls", "nominalWidth"): (2, 0, 1),
+    ("ModifyCurtainWalls", "offset"): (2, 0, 1),
+    ("ModifyCurtainWalls", "overheadProjectionMode"): (2, 0, 1),
+    ("ModifyCurtainWalls", "panelCutLinePen"): (2, 0, 1),
+    ("ModifyCurtainWalls", "panelCutLineTypeId"): (2, 0, 1),
+    ("ModifyCurtainWalls", "pen"): (2, 0, 1),
+    ("ModifyCurtainWalls", "uncutProjectionMode"): (2, 0, 1),
+    ("ModifyCurtainWalls", "useFrameTypesAttributes"): (2, 0, 1),
+    ("ModifyCurtainWalls", "usePanelTypesAttributes"): (2, 0, 1),
+    ("ModifyCurtainWalls", "viewDepthLimitation"): (2, 0, 1),
+    ("ModifyCurtainWalls", "visibility"): (2, 0, 1),
+    ("ModifyCurtainWalls", "boundaryFrame"): (3, 0, 0),
+    ("ModifyCurtainWalls", "cornerFrame"): (3, 0, 0),
+    ("ModifyCurtainWalls", "distanceInside"): (3, 0, 0),
+    ("ModifyCurtainWalls", "distanceOutside"): (3, 0, 0),
+    ("ModifyCurtainWalls", "zoneRel"): (3, 0, 0),
+}
+# Parts of an older field a command took only from a later Tapir, by path inside the
+# field's value ("a.b" a key below a key, "[]" every item of a list): the first new key
+# on each path of the 3.0.0 definitions that the 2.2.0 ones lack.
+SUBFIELD_SINCE: dict[tuple[str, str], tuple[tuple[str, ...], tuple[int, int, int]]] = {
+    ("ModifyAngleDimensions", "textBox"): (("layerId", "useLeaderLine"), (3, 0, 0)),
+    ("ModifyRadialDimensions", "textBox"): (("layerId", "useLeaderLine"), (3, 0, 0)),
+    ("ModifyLabels", "symbolStyle"): ((
+        "angle", "fixPoint", "isAutoOnStoryVisibility", "level", "lightIsOn", "lineTypeId",
+        "linkToSettings", "offset", "pen", "reflected", "sectionContourPen",
+        "sectionFillBackgroundPen", "sectionFillId", "sectionFillPen", "surfaceId",
+        "useFixSize", "useFixedAngle", "useObjectLineTypes", "useObjectMaterials",
+        "useObjectPens", "useObjectSectionAttributes", "visibility", "xRatio", "yRatio"),
+        (3, 0, 0)),
+    ("ModifyMeshes", "floorFill"): (("use3DHatching",), (3, 0, 0)),
+    ("ModifyRailings", "nodes"): ((
+        "[].handrailConnections", "[].handrailEnds", "[].post.symbolId",
+        "[].railConnection", "[].railEnd", "[].toprailConnection", "[].toprailEnd",
+        "[].visiblePostNum"), (3, 0, 0)),
+    ("ModifyRailings", "segments"): ((
+        "[].balusterSets[].baluster", "[].handrailModel", "[].handrailsModel",
+        "[].pattern.balusterSet.baluster", "[].pattern.innerPost.symbolId",
+        "[].railModel", "[].railsModel", "[].toprailModel"), (3, 0, 0)),
+    ("ModifyStairs", "risers"): (("[].libraryPartGuid",), (3, 0, 0)),
+    ("ModifyStairs", "structures"): (("[].libraryPartGuid",), (3, 0, 0)),
+    ("ModifyStairs", "treads"): (("[].isCustom", "[].libraryPartGuid", "[].zOffset"),
+                                 (3, 0, 0)),
 }
 # Commands sent only from the Tapir release that brought them. A build of Tapir's main
 # before it may register the command with another schema, so the version is checked as
@@ -173,6 +238,9 @@ ATTRIBUTE_FIELDS: dict[str, str] = {
     "contourLineTypeId": "Line", "fillId": "Fill",
     # A curtain wall panel class's surfaces (ModifyCurtainWallClasses panelClasses).
     "outerSurfaceId": "Surface", "innerSurfaceId": "Surface", "edgeSurfaceId": "Surface",
+    # A curtain wall's floor plan line types (ModifyCurtainWalls).
+    "frameCutLineTypeId": "Line", "panelCutLineTypeId": "Line",
+    "belowViewLineTypeId": "Line", "aboveViewLineTypeId": "Line",
 }
 # Fields that hold an attribute index rather than an AttributeId.
 INDEX_ATTRIBUTE_FIELDS: dict[str, str] = {"lineTypeIndex": "Line"}
@@ -188,6 +256,7 @@ ABSOLUTE_Z_FIELDS: dict[str, str] = {
     "ModifySlabs": "zCoordinate", "ModifyColumns": "zCoordinate",
     "ModifyRoofs": "level", "ModifyObjects": "coordinates",
     "ModifyLamps": "coordinates", "ModifyTexts": "coordinate",
+    "ModifyCurtainWalls": "zCoordinate",
 }
 
 # Fields that set a height above the home story: with keep_elevation they would
@@ -201,13 +270,28 @@ RELATIVE_Z_FIELDS: dict[str, frozenset[str]] = {
 _NOT_SETTABLE = frozenset({"elementId", "panelId", "floorIndex"})
 
 CURTAIN_WALL_CLASSES = "ModifyCurtainWallClasses"
+# A curtain wall's own settings (Tapir 3.0.0 brought its frames, borders and relation to
+# zones): sent when a curtain wall's change names no class list.
+CURTAIN_WALLS = "ModifyCurtainWalls"
 # The class lists it takes, with the word for their classes, and the fields of a class
 # item that pick its class rather than change it.
 CLASS_LISTS: dict[str, str] = {"frameClasses": "frame", "panelClasses": "panel"}
 _CLASS_PICKS = frozenset({"classIndex", "className"})
-_CURTAIN_WALL_OTHER = ("modify_elements changes a curtain wall's frameClasses and panelClasses "
-                       "only; send its other settings with execute_write_api_command "
-                       "(ModifyCurtainWalls)")
+_CURTAIN_WALL_OTHER = ("a curtain wall's frameClasses and panelClasses go through "
+                       "ModifyCurtainWallClasses and its other settings through "
+                       "ModifyCurtainWalls, one command per element in a call: send the "
+                       "classes and the other settings in two calls")
+# Every Modify command, in the order a commit sends them.
+MODIFY_COMMANDS: tuple[str, ...] = (*dict.fromkeys(TYPE_COMMANDS.values()), CURTAIN_WALLS)
+
+
+def command_for(element_type: str, typed: dict) -> str | None:
+    """The Modify command an element's typed fields go out with: a curtain wall's class
+    lists by ModifyCurtainWallClasses, its other settings by ModifyCurtainWalls."""
+    command = TYPE_COMMANDS.get(element_type)
+    if command == CURTAIN_WALL_CLASSES and not set(typed) & set(CLASS_LISTS):
+        return CURTAIN_WALLS
+    return command
 
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
@@ -255,6 +339,8 @@ _READ_KEYS: dict[tuple[str, str], str] = {
     ("ModifyDetailMarkers", "name"): "detailName",
 }
 _NO_READ = frozenset({
+    # Read as referenceLine and per segment, not in the frame the write takes.
+    ("ModifyCurtainWalls", "coordinates"), ("ModifyCurtainWalls", "cells"),
     ("ModifyWindows", "reveal"), ("ModifyWindows", "revealDepthOffset"),
     ("ModifyDoors", "reveal"), ("ModifyDoors", "revealDepthOffset"),
     ("ModifyMorphs", "rotationDegreesZ"),
@@ -385,6 +471,21 @@ def _structure(fields: dict, details: dict) -> str | None:
     return details.get("structureType")
 
 
+def _carries(value, path: str) -> bool:
+    """Whether `value` holds `path` (SUBFIELD_SINCE): "a.b" a key below a key, "[]"
+    any item of a list."""
+    if not path:
+        return True
+    if path.startswith("[]"):
+        rest = path[2:].lstrip(".")
+        return isinstance(value, list) and any(_carries(item, rest) for item in value)
+    key, _, rest = path.partition(".")
+    if "[]" in key:
+        key, _, tail = key.partition("[]")
+        rest = "[]" + (f".{tail}" if tail else "") + (f".{rest}" if rest else "")
+    return isinstance(value, dict) and key in value and _carries(value[key], rest)
+
+
 def refusal(command: str, field: str, fields: dict, entry: dict,
             tapir: tuple[int, int, int]) -> str | None:
     """Why `field` cannot be sent for this element, or None.
@@ -408,6 +509,12 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
         return (f"{command} takes {field} from Tapir {'.'.join(map(str, since))}, and this "
                 f"Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
     value = fields.get(field)
+    subfields, since = SUBFIELD_SINCE.get((command, field), ((), None))
+    newer = [path for path in subfields if _carries(value, path)]
+    if newer and tapir < since:
+        return (f"{command} takes {', '.join(f'{field}.{p}' for p in newer)} from Tapir "
+                f"{'.'.join(map(str, since))}, and this Archicad has "
+                f"{'.'.join(map(str, tapir))}; install_tapir updates it")
     since = VALUE_SINCE.get((command, field, value)) if isinstance(value, str) else None
     if since is not None and tapir < since:
         return (f"{command} takes {field} {value} from Tapir {'.'.join(map(str, since))}, "

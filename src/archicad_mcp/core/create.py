@@ -18,6 +18,7 @@ import jsonschema
 from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp.connection import ArchicadConnection
+from archicad_mcp.core import create_openings
 from archicad_mcp.core.create_placement import PLACEMENT_SCHEMAS, resolve_placements
 from archicad_mcp.core.editability import active_window, refusals
 from archicad_mcp.core.part_placement import write_leaf_state
@@ -948,6 +949,20 @@ def _commit(conn: ArchicadConnection, name: str, spec: CreateType, items: list[d
     return result
 
 
+def _commit_with_openings(conn: ArchicadConnection, name: str, ready: list[int],
+                          skipped: dict[int, str], warnings: list[str],
+                          openings: list[create_openings.Opening], payload: dict) -> dict:
+    result = create_openings.commit(conn, payload, ready, openings)
+    if skipped:
+        result["skipped"] = _skipped_list(skipped)
+    by_index = dict(zip([str(i) for i in ready], result["elements"])) \
+        if len(result["elements"]) == len(ready) else {}
+    warnings = warnings + _shared_id_warnings(conn, name, by_index)
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
 def _skipped_list(skipped: dict[int, str]) -> list[dict]:
     return [{"index": i, "reason": skipped[i]} for i in sorted(skipped)]
 
@@ -986,6 +1001,21 @@ def create_elements(conn: ArchicadConnection, element_type: str,
         reason = _database_refusal(conn, name, spec, database)
         if reason is not None:
             return {"error": reason, "element_type": name}
+    openings: list[create_openings.Opening] = []
+    if name == "wall" and any(isinstance(i, dict) and "openings" in i for i in items):
+        items, openings, shape = create_openings.split(items)
+        if openings or shape:
+            reason = create_openings.refusal(conn, active_window(conn), database)
+            if reason is not None:
+                return {"error": reason, "element_type": name}
+        opening_problems = shape + create_openings.problems(openings)
+        if opening_problems:
+            return {"dry_run": dry_run, "element_type": name, "command": spec.command,
+                    "items": len(items), "created": 0, "problems": opening_problems,
+                    "hint": "Nothing was sent. An opening is a door or window item, as "
+                            "create_elements takes it for that type (items=[] gives its "
+                            "schema), with kind 'door' or 'window' and without "
+                            "ownerWallId."}
     library = LoadedParts(conn)
     # Before the schema check: Tapir's item schema has no placement field.
     items, skipped, placements, leaf_writes, placed_warnings = resolve_placements(
@@ -1006,6 +1036,11 @@ def create_elements(conn: ArchicadConnection, element_type: str,
     skipped.update(_element_id_skips(conn, spec, items, skipped))
     library_skips, library_warnings = _library_part_checks(library, items, skipped)
     skipped.update(library_skips)
+    if openings:
+        opening_skips, opening_warnings = create_openings.wall_skips(
+            conn, openings, library, skipped, items)
+        skipped.update(opening_skips)
+        library_warnings = library_warnings + opening_warnings
     window = active_window(conn)
     ready = [i for i in range(len(items)) if i not in skipped]
     placements = [p for p in placements if p["index"] not in skipped]
@@ -1027,11 +1062,23 @@ def create_elements(conn: ArchicadConnection, element_type: str,
         if not ready:
             return {"dry_run": False, "created": 0, "elements": [],
                     "skipped": _skipped_list(skipped), "warnings": warnings}
+        if openings:
+            return _commit_with_openings(conn, name, ready, skipped, warnings, openings,
+                                         payload)
         return _commit(conn, name, spec, items, ready, skipped, warnings, placements,
                        leaf_writes, payload)
     result = {"dry_run": True, "element_type": name, "command": spec.command,
               "items": len(items), "ready": len(ready), "skipped": _skipped_list(skipped),
               "warnings": warnings, "active_window": window, "payload": payload}
+    if openings:
+        sent, _ = create_openings.commands(payload, ready, openings)
+        kept = {i for i in ready}
+        result.update({
+            "command": create_openings.EXECUTE,
+            "payload": {"commands": sent, "undoName": create_openings.UNDO_NAME},
+            "openings": len([o for o in openings if o.wall in kept]),
+            "one_undo_step": {"undo_name": create_openings.UNDO_NAME,
+                              "commands": [c["command"] for c in sent]}})
     if placements:
         result["placements"] = placements
     return result

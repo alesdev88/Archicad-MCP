@@ -161,6 +161,8 @@ WRAPPED_BY: dict[str, list[str]] = {
     "FilterElements": ["reserve_elements", "release_elements", "modify_elements"],
     "HighlightElements": ["highlight_failures", "show_elements"],
     "SaveProject": ["save_project"],
+    "GetAppCommands": ["undo_last_change"],
+    "ExecuteAppCommand": ["undo_last_change"],
     "IFCFileOperation": ["export_ifc"],
     "GetIFCExportTranslators": ["export_ifc"],
 }
@@ -277,6 +279,8 @@ TOOLS: list[dict] = [
      "desc": "Fire an Archicad publisher set by name (Tapir)."},
     {"name": "save_project", "cat": "Discovery & model", "mode": "both", "mutates": True,
      "desc": "Save the open project to its own file, before the property reads that can crash Archicad 29. Confirm-gated; explains a refused save; never sends on Teamwork."},
+    {"name": "undo_last_change", "cat": "Discovery & model", "mode": "full", "mutates": True,
+     "desc": "Take back the last step (Edit > Undo) or redo it (Tapir 3.0.0). Confirm-gated; names the step first and never takes back one made in between."},
     # Setup. Writes into Archicad's Add-Ons folder, not the project; no API
     # command wraps it.
     {"name": "install_tapir", "cat": "Discovery & model", "mode": "full", "mutates": True,

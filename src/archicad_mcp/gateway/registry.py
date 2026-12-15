@@ -171,6 +171,38 @@ CORRECTED_VERSIONS: dict[str, tuple[str, str]] = {
 }
 
 
+def _answers_cancelled(schema, definitions: dict, seen: frozenset = frozenset()) -> bool:
+    """Whether an answer's top level has `cancelled` as #/CancelledFlag, through $refs
+    and oneOf, anyOf and allOf."""
+    if not isinstance(schema, dict):
+        return False
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/"):
+        key = ref[2:]
+        return key not in seen and _answers_cancelled(definitions.get(key), definitions,
+                                                      seen | {key})
+    flag = (schema.get("properties") or {}).get("cancelled")
+    if isinstance(flag, dict) and flag.get("$ref") == "#/CancelledFlag":
+        return True
+    return any(_answers_cancelled(sub, definitions, seen)
+               for key in ("oneOf", "anyOf", "allOf") for sub in schema.get(key, []))
+
+
+@lru_cache(maxsize=1)
+def stoppable_reads() -> frozenset[str]:
+    """The reads the person can stop in Archicad, which then answer part of their
+    lists with "cancelled": true (Tapir 3.0.0): those whose answer's top level has
+    `cancelled` as #/CancelledFlag, also through a shared definition (GetAllElements
+    and GetElementsByType answer #/ElementsWithExecutionResultsOrError). The pickers'
+    own "cancelled" (the person pressed Escape instead of clicking) is a whole answer
+    and is no such flag."""
+    groups = _load_js_json(DEFINITIONS_DIR / "command_definitions.js", "gCommands")
+    definitions = _load_js_json(DEFINITIONS_DIR / "common_schema_definitions.js",
+                                "gSchemaDefinitions")
+    return frozenset(cmd["name"] for group in groups for cmd in group.get("commands", [])
+                     if _answers_cancelled(cmd.get("outputScheme"), definitions))
+
+
 @lru_cache(maxsize=1)
 def build_registry() -> dict[str, CommandInfo]:
     registry: dict[str, CommandInfo] = {}

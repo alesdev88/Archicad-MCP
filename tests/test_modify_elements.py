@@ -354,11 +354,46 @@ def test_a_surface_name_that_does_not_exist_is_refused():
 
 
 @pytest.mark.parametrize("field", ["thickness", "height", "frames"])
-def test_a_curtain_walls_other_fields_are_refused(field):
-    out = _dry(ModifyProject(version="2.2.0"), _classes(**{field: 1}))
+def test_a_curtain_walls_other_fields_do_not_go_with_its_classes(field):
+    out = _dry(ModifyProject(version="2.2.0"), _classes(
+        **{field: 1}, panelClasses=[{"classIndex": 1, "thickness": 0.03}]))
     assert _reason(out, "CW-1") == (
-        f"{field}: modify_elements changes a curtain wall's frameClasses and panelClasses "
-        "only; send its other settings with execute_write_api_command (ModifyCurtainWalls)")
+        f"{field}: a curtain wall's frameClasses and panelClasses go through "
+        "ModifyCurtainWallClasses and its other settings through ModifyCurtainWalls, one "
+        "command per element in a call: send the classes and the other settings in two "
+        "calls")
+
+
+def test_a_curtain_walls_own_settings_go_through_modify_curtain_walls():
+    project = ModifyProject(version="3.0.0")
+    changes = _classes(zoneRel="SubtractFromZone", height=3.2)
+    [planned] = plan_changes(project.connect(), changes).planned
+    assert planned.command == "ModifyCurtainWalls"
+    assert planned.item == {"zoneRel": "SubtractFromZone", "height": 3.2}
+    out = modify_elements(project.connect(), changes, dry_run=False)
+    assert out["modified"] == 1, out
+    sent = [p for name, p in project.core.calls if name == "ModifyCurtainWalls"]
+    assert sent[0]["curtainWallsWithDetails"][0]["elementId"] == {"guid": "CW-1"}
+
+
+def test_a_field_modify_curtain_walls_does_not_take_is_named():
+    out = _dry(ModifyProject(version="3.0.0"), _classes(thickness=0.3))
+    reason = _reason(out, "CW-1")
+    assert reason.startswith("ModifyCurtainWalls has no field 'thickness'")
+
+
+def test_curtain_wall_zone_relation_needs_tapir_3_0_0():
+    out = _dry(ModifyProject(version="2.2.0"), _classes(zoneRel="None"))
+    assert _reason(out, "CW-1") == (
+        "zoneRel: ModifyCurtainWalls takes zoneRel from Tapir 3.0.0, and this Archicad has "
+        "2.2.0; install_tapir updates it")
+
+
+def test_a_curtain_wall_line_type_goes_by_name():
+    project = ModifyProject(version="3.0.0")
+    [planned] = plan_changes(project.connect(), _classes(frameCutLineTypeId="Dashed")).planned
+    assert planned.item["frameCutLineTypeId"] == {"guid": project.attribute_guid("Line",
+                                                                                 "Dashed")}
 
 
 def test_a_curtain_wall_takes_the_common_fields_beside_its_classes():

@@ -47,7 +47,10 @@ RUN_DESCRIPTION = (
     "mismatch, enum, or an element that is not editable: in a hotlinked module, "
     "not reserved, or not in the active window's database). Apply it with "
     "apply_changeset. Runs in a separate process, stopped after timeout_s "
-    "(max 600).")
+    "(max 600). With Tapir 3.0.0 the Tapir Palette shows the script running "
+    "(ac.progress(text) sets what it says) with a Stop button: once the person "
+    "presses it, the next ac call raises ac.ScriptStopped and no changeset is "
+    "kept, even if the script catches it; a long read stopped there does the same.")
 
 APPLY_DESCRIPTION = (
     "Apply a changeset planned by run_script: writes exactly what was previewed, "
