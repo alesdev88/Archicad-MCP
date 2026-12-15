@@ -70,6 +70,7 @@ changeset; rerun the script.
 | `ac.details(guids)` | `{guid: details}` from Tapir `GetDetailsOfElements` (`floorIndex`, `id`, `layerIndex`, and per type data such as a wall's `begCoordinate`) |
 | `ac.cmd(name, params)` | a read's response; a write is recorded, returning `{"recorded": n}`. Tapir commands are checked against their schema first; official API commands have no schema here, so a malformed one fails only at apply |
 | `ac.set_props([(guid, "Group/Name", value), ...])` | `{"planned": n, "skipped": m}` |
+| `ac.progress(text)` | nothing; shows `text` in the Tapir Palette (Tapir 3.0.0), and ends the script there when Stop was pressed |
 | `ac.port` | the Archicad port |
 
 `ac.props` also reads 2D elements, sub-elements and the property definitions
@@ -77,6 +78,17 @@ the official API does not support, through Tapir 2.0.0 or newer. Where nothing
 read a value, it returns `None`.
 
 Refusals from Archicad raise `ac.ArchicadError` (`.code`, `.message`).
+
+With Tapir 3.0.0 the Tapir Palette shows a running script (as "Claude: running a
+script", or the text of the last `ac.progress`) with a red Stop button. From the
+script's first `ac` call a thread asks the palette every 0.3 s whether Stop was
+pressed: Tapir forgets a Stop that no ask has answered within a second. Once it was,
+the next `ac` call and every later one raise `ac.ScriptStopped`, and the script keeps
+no changeset, even if it catches the exception or makes no further call. A long read
+the script runs can be stopped there too; that stops the script the same way. The
+palette is put back when the script ends, and by the server when the script times out
+or its process dies. With the palette closed, or an older Tapir, nothing is shown and
+nothing is asked.
 
 `set_props` checks each value against the property's type before planning it.
 An Integer property cannot take `"001"`; that change is skipped with a reason

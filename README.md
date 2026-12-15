@@ -52,7 +52,7 @@ and give the full path to `archicad-mcp` with the arguments `--mode` and
 
 **Tapir:** most tools need the Tapir add-on in Archicad. Ask the client to
 **install Tapir**, or run `archicad-mcp install-tapir`. It puts the pinned Tapir
-2.2.0 into Archicad's Add-Ons folder, checked by sha256, and never replaces an
+3.0.0 into Archicad's Add-Ons folder, checked by sha256, and never replaces an
 existing one unless told to. Restart Archicad afterwards.
 
 Intel Macs, a hand-written Claude Desktop config, ChatGPT on the web and all

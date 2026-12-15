@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.connection import COMMIT_ERRORS, ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.extract import (
     PROPERTY_FETCH_CHUNK,
     element_payload,
@@ -34,7 +34,8 @@ PARAMETER_COMMANDS = {
 PARAMETER_CHUNK = 50
 
 _ZERO_GUID = "00000000-0000-0000-0000-000000000000"
-_ERRORS = (APIErrorBase, ArchicadUnavailableError)
+# A stopped readback is recorded like an API error, so the report survives.
+_ERRORS = COMMIT_ERRORS
 
 
 def tapir_version(conn: ArchicadConnection) -> tuple[int, int, int] | None:

@@ -21,16 +21,16 @@ from archicad_mcp.tapir_install.release import (
 )
 
 
-def test_pinned_release_is_2_2_0_with_all_twelve_addon_assets():
+def test_pinned_release_is_3_0_0_with_all_twelve_addon_assets():
     rel = load_pinned()
-    assert rel.version == "2.2.0" and rel.tag == "2.2.0" and rel.pinned
+    assert rel.version == "3.0.0" and rel.tag == "3.0.0" and rel.pinned
     assert set(rel.assets) == {f"TapirAddOn_AC{v}_{p}" for v in range(25, 31)
                                for p in ("Mac.zip", "Win.apx")}
     a = rel.assets["TapirAddOn_AC30_Mac.zip"]
-    assert a.size == 10498832
-    assert a.sha256 == "bd8cfbefdda3297ed08bfc0f0d2d4b4433ce919fc14ce46c5c87e4db090009cc"
-    assert a.url.endswith("/releases/download/2.2.0/TapirAddOn_AC30_Mac.zip")
-    assert release_page_url(rel).endswith("/releases/tag/2.2.0")
+    assert a.size == 11100085
+    assert a.sha256 == "533035452c485375cd1938854c3caf7524b0708441770b2fe8e12eedadb4cf6b"
+    assert a.url.endswith("/releases/download/3.0.0/TapirAddOn_AC30_Mac.zip")
+    assert release_page_url(rel).endswith("/releases/tag/3.0.0")
 
 
 def test_asset_name_per_platform():

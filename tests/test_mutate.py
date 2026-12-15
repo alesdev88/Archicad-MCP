@@ -566,3 +566,26 @@ def test_reasons_leave_the_window_out_when_it_is_not_the_suspect(window):
     reason = _only_group(out, "not_deleted")["reason"]
     assert reason.startswith("not editable: it is inside a hotlinked module")
     assert out.get("active_window") == window
+
+
+def test_a_stopped_read_after_the_delete_leaves_it_unconfirmed():
+    # Tapir 3.0.0: the person can stop GetDetailsOfElements, which then answers part of
+    # its list with cancelled true; the delete has happened, what went is unknown.
+    project = Project(floor_plan=["a", "b"])
+    conn = project.connect()
+    deleted = []
+
+    def details(params):
+        if deleted:
+            return {"detailsOfElements": [], "cancelled": True}
+        return project.details(params)
+    original = conn._core.tapir_responses["DeleteElements"]
+
+    def delete(params):
+        deleted.append(True)
+        return original(params)
+    conn._core.tapir_responses["GetDetailsOfElements"] = details
+    conn._core.tapir_responses["DeleteElements"] = delete
+    out = delete_elements(conn, ["a", "b"], confirm=True)
+    assert out["deleted"] == 0 and "stopped" in out
+    assert "unconfirmed" in _only_group(out, "not_deleted")["reason"]

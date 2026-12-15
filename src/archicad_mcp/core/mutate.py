@@ -15,7 +15,11 @@ from __future__ import annotations
 from multiconn_archicad.errors import APIErrorBase
 
 from archicad_mcp.ask import Answer, ConfirmStep, Outcome, declined_reply, mark
-from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.connection import (
+    ArchicadConnection,
+    ArchicadUnavailableError,
+    CommandStopped,
+)
 from archicad_mcp.core.editability import present, refusals
 from archicad_mcp.core.element_data import cap_list, error_fields
 from archicad_mcp.core.project import project_label
@@ -170,8 +174,14 @@ def delete_elements(conn: ArchicadConnection, guids: list[str],
             # Archicad may have acted before the error; the read says what went.
             response, stopped = {}, exc
         # Read from the database the delete acted on (see editability.present).
-        remaining = present(conn, send)
-        survivor = _survivor_reason(response or {}, stopped)
+        try:
+            remaining = present(conn, send)
+            survivor = _survivor_reason(response or {}, stopped)
+        except CommandStopped as exc:
+            # The read after the delete was stopped: what went is unconfirmed.
+            remaining, stopped = set(send), stopped or exc
+            survivor = ("the read after the delete was stopped in Archicad, so whether it "
+                        "was deleted is unconfirmed; read it again")
         refused = _refused_deletions(response or {}, send)
         for guid in send:
             if guid in remaining:

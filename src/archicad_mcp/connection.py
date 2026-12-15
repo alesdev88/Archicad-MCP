@@ -38,6 +38,29 @@ class ArchicadUnavailableError(Exception):
     """str(exc) is a user-facing, actionable message."""
 
 
+class CommandStopped(Exception):
+    """The person stopped a Tapir read in Archicad, with Esc or the Stop button of the
+    Tapir Palette (Tapir 3.0.0), and it answered only part of its lists.
+
+    The tool stops too, and concludes nothing from the part it got. Deliberately not
+    an ArchicadUnavailableError or APIErrorBase, like save_first.PropertyReadStopped:
+    the except clauses that swallow those (a lock check left out, a readback
+    skipped) must not turn a stop into a quiet partial answer. A commit's own
+    handlers catch it too (COMMIT_ERRORS), so a readback stopped after the writes
+    still reports what landed.
+
+    A stopped change needs nothing of this: Tapir rolls that command back and answers
+    an error ("The command was stopped with Esc before it finished; nothing was
+    changed.", CommandCancel.hpp), which stays the API error every commit already
+    records under `stopped`, with what landed before it.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+        self.code = None
+
+
 # Live-verified: Archicad answers on its port but refuses even
 # API.GetProductInfo with code 4001 ("Invalid program status") when no project
 # is open. An open modal dialog (e.g. Object Settings) blocks the API the same
@@ -161,7 +184,19 @@ class ArchicadConnection:
         if not self.tapir_available():
             raise ArchicadUnavailableError(tapir_missing_message(self, f"'{command}'"))
         self._before_command(command)
-        return self._core.post_tapir_command(command, parameters, timeout=self.timeout)
+        response = self._core.post_tapir_command(command, parameters, timeout=self.timeout)
+        if isinstance(response, dict) and response.get("cancelled") is True:
+            from archicad_mcp.gateway.registry import stoppable_reads
+            if command in stoppable_reads():
+                raise CommandStopped(
+                    f"{command} was stopped in Archicad, with Esc or the Stop button of "
+                    "the Tapir Palette, before it had read everything. Nothing was "
+                    "made of the part it read; run the request again to finish it.")
+        return response
+
+
+# What a commit's handlers catch to record a stop and still report what landed.
+COMMIT_ERRORS = (APIErrorBase, ArchicadUnavailableError, CommandStopped)
 
 
 def tapir_missing_message(conn: ArchicadConnection, what: str) -> str:

@@ -384,7 +384,7 @@ PICTURE_UNCHANGED = ("nothing to change: every field already has this value, and
 
 
 def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
-    command = mf.TYPE_COMMANDS.get(p.type)
+    command = mf.command_for(p.type, typed)
     if command is None:
         raise _Skip(f"a {p.type} takes only story, layer, draw_order and id here; no "
                     "Modify command covers its other fields")

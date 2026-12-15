@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from multiconn_archicad.errors import APIErrorBase
 
-from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.connection import COMMIT_ERRORS, ArchicadConnection, ArchicadUnavailableError
 from archicad_mcp.core import editability
 from archicad_mcp.core import element_values as ev
 from archicad_mcp.core.attributes import tapir_attributes
@@ -439,7 +439,8 @@ def _run_parameter_script(conn: ArchicadConnection, guids: list[str]) -> dict:
 # ---------- the commit ----------
 
 SEND_ORDER = (CLASSIFICATION, PROPERTY, GDL, MARKER, IFC)
-_ERRORS = (APIErrorBase, ArchicadUnavailableError)
+# A stopped readback is recorded like an API error, so the report survives.
+_ERRORS = COMMIT_ERRORS
 UNCONFIRMED_NOTE = ("the read after the write failed, so whether these landed is unknown; "
                     "run a dry run to see the current values before retrying")
 

@@ -35,6 +35,7 @@ TOOL_COMMANDS: dict[str, tuple[str, ...]] = {
     "publish": ("PublishPublisherSet",),
     "highlight_failures": ("HighlightElements",),
     "save_project": ("SaveProject",),
+    "undo_last_change": ("GetAppCommands", "ExecuteAppCommand"),
     "export_ifc": ("IFCFileOperation", "GetIFCExportTranslators"),
     "capture_window": ("SaveCurrentWindowAsImage", "GetCurrentWindowType"),
     "show_elements": ("ChangeWindow", "FitInWindow", "ChangeSelectionOfElements",

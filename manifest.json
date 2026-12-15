@@ -139,6 +139,10 @@
       "description": "Save the open project to its own file before risky reads. Confirm-gated; never sends on Teamwork."
     },
     {
+      "name": "undo_last_change",
+      "description": "Take back the last step in Archicad (Edit > Undo) or redo it. Confirm-gated; names the step first."
+    },
+    {
       "name": "find_elements",
       "description": "Find elements by criteria: element types, property comparisons, classification branches, story."
     },

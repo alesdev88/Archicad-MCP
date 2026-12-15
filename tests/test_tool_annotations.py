@@ -46,6 +46,8 @@ WRITERS = {
     "learn_library_part", "record_library_part",
     # Writes the .pln: File > Revert can no longer go back past it.
     "save_project", "show_elements", "export_ifc",
+    # Edit > Undo or Redo: a step of the project taken back or redone.
+    "undo_last_change",
     # Writes into Archicad's Add-Ons folder: outside the project, still a file
     # change a client must ask about.
     "install_tapir",

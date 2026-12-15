@@ -63,10 +63,28 @@ def test_a_curtain_wall_takes_only_its_class_lists():
 
 
 @pytest.mark.parametrize("field", ["thickness", "height", "frames", "panels"])
-def test_a_curtain_walls_other_fields_go_through_modify_curtain_walls(field):
-    assert refusal(CLASSES, field, {field: 1}, CW, (2, 2, 0)) == (
-        "modify_elements changes a curtain wall's frameClasses and panelClasses only; send "
-        "its other settings with execute_write_api_command (ModifyCurtainWalls)")
+def test_a_curtain_walls_other_fields_do_not_go_with_its_classes(field):
+    assert refusal(CLASSES, field, {field: 1, "panelClasses": []}, CW, (2, 2, 0)) == (
+        "a curtain wall's frameClasses and panelClasses go through ModifyCurtainWallClasses "
+        "and its other settings through ModifyCurtainWalls, one command per element in a "
+        "call: send the classes and the other settings in two calls")
+
+
+def test_a_curtain_walls_command_follows_its_fields():
+    from archicad_mcp.core.modify_fields import CURTAIN_WALLS, command_for
+    assert command_for("CurtainWall", {"panelClasses": []}) == CLASSES
+    assert command_for("CurtainWall", {"zoneRel": "None"}) == CURTAIN_WALLS
+    assert command_for("CurtainWall", {"zoneRel": "None", "frameClasses": []}) == CLASSES
+    assert command_for("Wall", {"height": 3}) == "ModifyWalls"
+    assert {"zoneRel", "boundaryFrame", "cornerFrame", "height", "offset",
+            "frameCutLineTypeId"} <= allowed_fields(CURTAIN_WALLS)
+    assert "floorIndex" not in allowed_fields(CURTAIN_WALLS)
+
+
+def test_every_modify_command_is_sent_in_order_once():
+    from archicad_mcp.core.modify_fields import LIST_KEYS, MODIFY_COMMANDS
+    assert len(MODIFY_COMMANDS) == len(set(MODIFY_COMMANDS))
+    assert set(MODIFY_COMMANDS) == set(LIST_KEYS)
 
 
 @pytest.mark.parametrize("field", ["frameClasses", "panelClasses"])
@@ -233,6 +251,73 @@ def test_a_cut_archicad_turns_around_is_refused_unless_the_element_is_slanted(
     assert refusal(command, field, made_upright, slanted, (2, 2, 0)) is not None
     custom = {field: {"cutType": "Custom", "customAngle": 0.4}}
     assert refusal(command, field, custom, upright, (2, 2, 0)) is None
+
+
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyBeams", "holeDefaults", {"type": "Circle"}),
+    ("ModifyColumns", "zoneRel", "ZoneBoundary"),
+    ("ModifyHatches", "areaTextPen", 3),
+    ("ModifyPolylines", "lineCategory", "Cut"),
+    ("ModifyRailings", "defaultNode", {"isStatic": True}),
+])
+def test_fields_new_in_tapir_3_0_0_are_refused_on_an_older_one(command, field, value):
+    reason = refusal(command, field, {field: value}, {}, (2, 2, 0))
+    assert "3.0.0" in reason and "2.2.0" in reason
+    assert refusal(command, field, {field: value}, {}, (3, 0, 0)) is None
+
+
+@pytest.mark.parametrize("command, field, value, named", [
+    ("ModifyAngleDimensions", "textBox", {"useLeaderLine": True, "pen": 1},
+     "textBox.useLeaderLine"),
+    ("ModifyLabels", "symbolStyle", {"pen": 3}, "symbolStyle.pen"),
+    ("ModifyMeshes", "floorFill", {"use3DHatching": True}, "floorFill.use3DHatching"),
+    ("ModifyStairs", "treads", [{"index": 0}, {"index": 1, "libraryPartGuid": "x"}],
+     "treads.[].libraryPartGuid"),
+    ("ModifyRailings", "segments",
+     [{"balusterSets": [{"index": 0, "baluster": {"symbolId": "x"}}]}],
+     "segments.[].balusterSets[].baluster"),
+])
+def test_parts_new_in_tapir_3_0_0_of_older_fields_are_refused_on_an_older_one(
+        command, field, value, named):
+    reason = refusal(command, field, {field: value}, {}, (2, 2, 0))
+    assert named in reason and "3.0.0" in reason and "2.2.0" in reason
+    assert refusal(command, field, {field: value}, {}, (3, 0, 0)) is None
+
+
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyAngleDimensions", "textBox", {"pen": 1}),
+    ("ModifyStairs", "treads", [{"index": 0, "riserHeight": 0.17}]),
+    ("ModifyRailings", "segments", [{"balusterSets": [{"index": 0}]}]),
+])
+def test_the_older_parts_of_those_fields_pass_an_older_tapir(command, field, value):
+    assert refusal(command, field, {field: value}, {}, (2, 2, 0)) is None
+
+
+def _schema_paths(schema, prefix=""):
+    found = set()
+    if not isinstance(schema, dict):
+        return found
+    for key, sub in schema.get("properties", {}).items():
+        found.add(prefix + key)
+        found |= _schema_paths(sub, prefix + key + ".")
+    if "items" in schema:
+        found.add(prefix + "[]")
+        found |= _schema_paths(schema["items"], prefix + "[].")
+    for key in ("oneOf", "anyOf", "allOf"):
+        for sub in schema.get(key, []):
+            found |= _schema_paths(sub, prefix)
+    return found
+
+
+def test_every_gated_field_and_part_is_in_the_bundled_definitions():
+    from archicad_mcp.core.modify_fields import FIELD_SINCE, SUBFIELD_SINCE, item_schema
+    for (command, field) in FIELD_SINCE:
+        assert field in _schema_paths(item_schema(command)), (command, field)
+    for (command, field), (parts, _) in SUBFIELD_SINCE.items():
+        paths = _schema_paths(item_schema(command))
+        for part in parts:
+            dotted = f"{field}.{part}".replace(".[]", "[]").replace("[]", ".[]")
+            assert dotted in paths, (command, field, part)
 
 
 def test_a_polygonal_geometry_type_is_refused_on_an_older_tapir():
@@ -405,3 +490,15 @@ def test_a_hatch_pen_says_nothing_when_the_colour_is_given_or_there_is_none():
     assert "foregroundColor" not in HATCH["details"]
     assert not side_effects("ModifyHatches", {"fillPenIndex": 5,
                                               "fillBackgroundPenIndex": 0}, HATCH)
+
+
+@pytest.mark.parametrize("field, value", [("offset", 0.1), ("frameCutLinePen", 3),
+                                          ("visibility", {"showOnHome": True})])
+def test_curtain_wall_settings_from_tapir_2_0_1_are_refused_on_an_older_one(field, value):
+    reason = refusal("ModifyCurtainWalls", field, {field: value}, CW, (2, 0, 0))
+    assert "2.0.1" in reason and "2.0.0" in reason
+    assert refusal("ModifyCurtainWalls", field, {field: value}, CW, (2, 0, 1)) is None
+
+
+def test_curtain_wall_geometry_from_tapir_1_8_0_needs_no_field_gate():
+    assert refusal("ModifyCurtainWalls", "height", {"height": 3.2}, CW, (1, 8, 0)) is None
