@@ -144,7 +144,7 @@ with `create_elements`. A dimension changes its settings only,
 never its measured lines or arc. A curtain wall panel takes `classIndex`,
 the panel class (1 or more; the dry run shows the current `className` beside it),
 or, from Tapir 3.1.0 and in a call without `classIndex`, `isHidden` (true deletes the
-panel, false brings it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+panel, false is meant to bring it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
 with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
 answers that Archicad accepted the change but did not apply it, and the commit
 lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
@@ -164,7 +164,8 @@ On Tapir 3.1.0 windows and doors also take the insets of their opening
 roofs `junctionOrder` and `edgeTrim`, angle dimensions `textContent` and `customText`,
 detail and worksheet markers `markerReference`, and a railing's segments their slant and
 skew angles and the top rail's `symbolId`. Some fields that Tapir's schema lists are
-refused with the reason: `linkToSettings` (give `story`), and those Archicad never keeps,
+refused with the reason: `linkToSettings` on beams, columns, curtain walls, meshes, roofs
+and stairs (give `story`; walls, slabs, morphs, objects and lamps still take it), and those Archicad never keeps,
 which would fail the element's whole change (a beam's `junctionSequence`, a wall's
 `connectionPriority`, a hatch's `areaTextContent`, `areaTextLayerId` and
 `areaTextLeaderPoints`, a curtain wall's `boundaryFramePosition`, `junctionPlacement`
@@ -273,7 +274,8 @@ reason. It warns about an object without `dimensions` (it would take the tool's
 current size), about `offset` and `useFixedAngle` (Archicad discards them), and
 about a door or window without `sillHeight`. On Tapir 1.7.3 most types also take
 the Element ID as `id`. Model elements are placed from the floor plan or the 3D
-window; 2D elements go into the active drawing window, or, on a Tapir newer than
+window (from Tapir 3.1.0 an object or lamp sent from a section, an elevation or a 3D
+document lands on the floor plan); 2D elements go into the active drawing window, or, on a Tapir newer than
 1.8.0, into the database given as `database` (a `{"guid": ...}`, for lines, arcs,
 circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
 2.1.0 level dimensions, into a floor plan, worksheet or detail). With `database`,

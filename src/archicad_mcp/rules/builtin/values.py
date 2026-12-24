@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from archicad_mcp.criteria import MEP_TYPES, UNTYPED, Cell
+from archicad_mcp.criteria import Cell, only_read_back
 from archicad_mcp.rules.builtin.base import AppliesTo, ReadSplit, checked_result, split_unread
 from archicad_mcp.rules.types import (
     ModelSnapshot,
@@ -43,7 +43,7 @@ def value_query(applies_to: AppliesTo, prop: str, pattern: str | None = None,
     """The rule's question to the summary, or None when its scope has a where clause or a
     type Tapir cannot filter by (native MEP elements)."""
     element_type = applies_to.element_type
-    if applies_to.where or element_type == UNTYPED or element_type in MEP_TYPES:
+    if applies_to.where or only_read_back(element_type):
         return None
     return ValueQuery(prop, None if element_type in (None, "*") else element_type,
                       pattern, allow_blank)

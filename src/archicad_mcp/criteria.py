@@ -206,6 +206,12 @@ MEP_TYPES = frozenset({
 })
 
 
+def only_read_back(element_type: str | None) -> bool:
+    """Whether no command filters by the type (UNTYPED, a MEP type): its elements are found
+    only by reading the types of the whole plan."""
+    return element_type == UNTYPED or element_type in MEP_TYPES
+
+
 def type_in(element_type: str | None, names: Iterable[str]) -> bool:
     """Whether an element of `element_type` is meant by `names`. "Unknown" also means the
     MEP types, so a query or rule written for it finds native MEP elements on any Tapir."""

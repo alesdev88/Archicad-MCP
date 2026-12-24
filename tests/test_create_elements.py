@@ -461,6 +461,18 @@ def test_a_curtain_wall_warns_when_the_floor_plan_is_not_active():
     assert any("floor plan" in w for w in result["warnings"])
 
 
+@pytest.mark.parametrize("window, version, warned", [
+    ("Section", "3.0.0", True), ("Section", "3.1.0", False),
+    ("InteriorElevation", "3.1.0", False), ("3DDocument", "3.1.0", False),
+    ("Worksheet", "3.1.0", True)])
+def test_tapir_3_1_0_places_an_object_on_the_floor_plan_from_a_model_view(window, version,
+                                                                       warned):
+    plan = Plan(window=window, tapir_version=version)
+    for name in ("object", "lamp"):
+        result = create_elements(plan.connection(), name, [chair(**SIZE)])
+        assert any("Switch windows" in w for w in result["warnings"]) is warned
+
+
 def test_a_level_dimension_on_a_missing_element_is_skipped():
     plan = Plan(types={S1: "Slab"})
     result = create_elements(plan.connection(), "level_dimension",

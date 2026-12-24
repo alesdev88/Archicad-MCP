@@ -973,12 +973,18 @@ correcting. `install_tapir` pins 3.1.0. What matters here:
   the registry kept only the shared type's text. 3.1.0 puts its warnings there ("Archicad does
   not keep it", "Written in a change of their own"), so `describe_api_command` now shows them.
 - **`modify_elements`:** the new fields are gated on 3.1.0 (`FIELD_SINCE`, `SUBFIELD_SINCE_3_1`).
-  Refused with the reason: `linkToSettings` (its `homeStoryDifference` counts from the story
-  shown at the moment; `story` says it exactly), eight fields whose definitions say Archicad
-  keeps no value (one of them fails the element's whole change), and fields Tapir writes in a
+  Refused with the reason: `linkToSettings` on the six types that took it only now (its
+  `homeStoryDifference` counts from the story shown at the moment; `story` says it exactly;
+  walls, slabs, morphs, objects and lamps took it before and still do), eight fields whose
+  definitions say Archicad keeps no value (one of them fails the element's whole change), and fields Tapir writes in a
   change of their own when others stand beside them (a panel's `isHidden` with `classIndex`, a
   curtain wall's `segmentDefaults` with `height`). `isHidden: true` warns that it deletes the
   panel.
+- **Objects and lamps from a model view:** sent from a section, an elevation or a 3D document,
+  3.1.0 creates them on the floor plan; before, they could land on another story with a
+  success. `create_elements` no longer asks to switch windows there on 3.1.0.
+- **Still `Unknown` in the model summary:** `GetModelSummary` does not use the MEP names, so
+  `get_model_summary` counts MEP elements as `Unknown` where `find_elements` names them.
 - **Picked up from the schemas, no code:** `create_elements` takes an angle dimension's text,
   custom text per witness point of a dimension, and a stair's home story link.
 - **Checked in Tapir's source, no change needed:** `RunParameterScriptOfElements` now fails an

@@ -196,6 +196,41 @@ async def test_query_by_mep_type_on_an_older_tapir_says_to_ask_for_unknown(monke
     assert "3.1.0" in note and "'Unknown'" in note
 
 
+@pytest.mark.parametrize("version", ["3.0.0", "3.1.0"])
+@pytest.mark.parametrize("unknown_first", [True, False])
+async def test_a_mep_element_two_groups_name_differently_is_kept(monkeypatch, version,
+                                                                unknown_first):
+    core = _mep_core(version)
+    typed = core.tapir_responses["GetDetailsOfElements"]
+    core.tapir_responses["GetDetailsOfElements"] = lambda p: (
+        typed(p) if p.get("fields") == ["type"]
+        else {"detailsOfElements": [{"floorIndex": 0} for _ in p["elements"]]})
+    _install(monkeypatch, core)
+    by_name = {"element_types": ["RoutingElement" if version == "3.1.0" else "Unknown"]}
+    never = {"element_types": ["Unknown"],
+             "comparisons": [{"property": "story", "operator": "equal", "value": 99}]}
+    payload = await call("find_elements", {
+        "groups": [never, by_name] if unknown_first else [by_name, never]})
+    assert payload["guids"] == [MEP_ROUTE]
+
+
+@pytest.mark.parametrize("asked", [["Unknown"], ["Unknown", "RoutingElement"],
+                                   ["RoutingElement", "Unknown"]])
+async def test_a_mep_element_is_counted_under_the_type_read(monkeypatch, asked):
+    _install(monkeypatch, _mep_core("3.1.0"))
+    payload = await call("find_elements", {"groups": [{"element_types": asked}]})
+    assert payload["by_type"] == {"RoutingElement": 1}
+
+
+async def test_query_by_mep_type_before_archicad_28_says_to_ask_for_unknown(monkeypatch):
+    from archicad_mcp.connection import ArchicadConnection
+    monkeypatch.setattr(ArchicadConnection, "archicad_version", lambda self: 27)
+    _install(monkeypatch, _mep_core("3.1.0"))
+    payload = await call("find_elements", {"groups": [{"element_types": ["RoutingElement"]}]})
+    [note] = payload["notes"]
+    assert "Archicad 28" in note and "'Unknown'" in note
+
+
 def test_the_mep_types_are_those_of_the_bundled_definitions():
     from archicad_mcp.criteria import MEP_TYPES
     from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json

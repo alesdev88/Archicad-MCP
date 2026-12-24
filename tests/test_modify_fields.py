@@ -326,6 +326,26 @@ def test_fields_new_in_tapir_3_1_0_are_refused_on_an_older_one(command, field, v
     assert refusal(command, field, {field: value}, {}, (3, 1, 0)) is None
 
 
+# From a comparison of Tapir's own 3.0.0 and 3.1.0 definitions, not from the table under test.
+_INSETS = {"jambDepthHead", "jambDepthLeft", "jambDepthRight", "jambDepthSill", "wallCutUsing"}
+NEW_IN_3_1_0 = {
+    "ModifyAngleDimensions": {"customText", "textContent"},
+    "ModifyCurtainWallPanels": {"centroid", "className", "isDefaultSubElement", "isHidden"},
+    "ModifyCurtainWalls": {"boundaryFrameClass", "cornerFrameClass", "cutFillBackgroundPen",
+                           "cutFillPen", "junctionType", "segment", "segmentDefaults"},
+    "ModifyDetailMarkers": {"markerReference"},
+    "ModifyDoors": _INSETS,
+    "ModifyRoofs": {"edgeTrim", "junctionOrder"},
+    "ModifyWindows": _INSETS,
+}
+
+
+def test_every_field_new_in_tapir_3_1_0_is_gated():
+    from archicad_mcp.core.modify_fields import FIELD_SINCE
+    gated = {key for key, since in FIELD_SINCE.items() if since == (3, 1, 0)}
+    assert gated == {(c, field) for c, fields in NEW_IN_3_1_0.items() for field in fields}
+
+
 def test_parts_of_railing_segments_are_gated_by_the_release_that_brought_each():
     new = [{"slantAngle": 0.1, "toprail": {"symbolId": "x"}}]
     reason = refusal("ModifyRailings", "segments", {"segments": new}, {}, (3, 0, 0))

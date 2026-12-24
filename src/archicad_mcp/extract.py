@@ -8,7 +8,7 @@ from typing import Iterable
 from multiconn_archicad.errors import APIErrorBase, TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
-from archicad_mcp.criteria import MEP_TYPES, UNTYPED, type_in
+from archicad_mcp.criteria import UNTYPED, only_read_back, type_in
 from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ValueRead, ZoneInfo
 from archicad_mcp.tapir_requirements import _key, installed_version
 
@@ -220,10 +220,10 @@ def get_element_ids_of_type(conn: ArchicadConnection, element_type: str) -> list
     walls"). Without Tapir there is no such command, so the client-side filter
     remains -- over model elements only. Tapir also refuses to filter by
     UNTYPED (live: "Invalid elementType 'Unknown'") and its schema has none of
-    the MEP_TYPES, so those are matched against the types read back, over the
+    the MEP types, so those are matched against the types read back, over the
     whole plan.
     """
-    if conn.tapir_available() and element_type != UNTYPED and element_type not in MEP_TYPES:
+    if conn.tapir_available() and not only_read_back(element_type):
         return _guids_of(conn.tapir("GetElementsByType", {"elementType": element_type}))
     guids = get_all_element_ids(conn)
     types = _fetch_types(conn, guids) if guids else {}

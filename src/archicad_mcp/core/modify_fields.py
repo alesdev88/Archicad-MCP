@@ -328,8 +328,9 @@ def command_for(element_type: str, typed: dict) -> str | None:
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
 _STORY_NOT_FLOOR = "give the story as 'story', not floorIndex"
-# Tapir 3.1.0 took linkToSettings on eight Modify commands. Its homeStoryDifference counts
-# from the story shown at the moment, and newCreationMode is refused on an existing element.
+# Tapir 3.1.0 took linkToSettings on these commands too; walls, slabs, morphs, objects and
+# lamps took it before and stay accepted. Its homeStoryDifference counts from the story shown
+# at the moment, and newCreationMode is refused on an existing element.
 _STORY_NOT_LINK = ("give the story as 'story', not linkToSettings: its homeStoryDifference "
                    "counts from the story Archicad shows at the moment")
 # Tapir 3.1.0 takes these, writes them every way the API has, finds them unchanged and fails
@@ -815,7 +816,7 @@ def side_effects(command: str, fields: dict, entry: dict,
                    f"{fields['classIndex']}")
     if command == "ModifyCurtainWallPanels" and fields.get("isHidden") is True:
         out.append("isHidden true deletes the panel from its curtain wall and leaves its cell "
-                   "empty; isHidden false brings it back")
+                   "empty; isHidden false is meant to bring it back")
     if command == CURTAIN_WALL_CLASSES:
         for name, word in CLASS_LISTS.items():
             if name in fields:

@@ -50,6 +50,10 @@ LAYOUT = "Layout"
 # into the layout, a line into the section), so they need no check.
 _WORKS_FROM = {FLOOR_PLAN: frozenset({FLOOR_PLAN, "3DModel"}),
                LAYOUT: frozenset({LAYOUT})}
+# From Tapir 3.1.0 an object or a lamp sent from one of these windows is placed on the floor
+# plan (IsObjectCreatedOnFloorPlanFrom in its ElementCreationCommands.cpp).
+OBJECT_FROM_VIEW_TAPIR = (3, 1, 0)
+_MODEL_VIEWS = frozenset({"Section", "Elevation", "InteriorElevation", "3DDocument"})
 
 # At most this many schema problems are reported per item: the first few say
 # what is wrong, a long list of consequences of the same mistake does not.
@@ -880,10 +884,14 @@ def _database_warnings(spec: CreateType, items: list[dict], ready: list[int]) ->
             "Archicad judges them when they are sent."]
 
 
-def _window_warnings(name: str, spec: CreateType, items: list[dict],
-                     window: str | None) -> list[str]:
+def _window_warnings(conn: ArchicadConnection, name: str, spec: CreateType,
+                     items: list[dict], window: str | None) -> list[str]:
     if spec.window is None or window is None or window in _WORKS_FROM[spec.window]:
         return []
+    if name in _TOOL_SIZED and window in _MODEL_VIEWS:
+        version = installed_version(conn)
+        if version is not None and _key(version) >= OBJECT_FROM_VIEW_TAPIR:
+            return []
     if spec.window == LAYOUT:
         if all(isinstance(item.get("layoutDatabaseId"), dict) for item in items):
             return []
@@ -1045,7 +1053,7 @@ def create_elements(conn: ArchicadConnection, element_type: str,
     ready = [i for i in range(len(items)) if i not in skipped]
     placements = [p for p in placements if p["index"] not in skipped]
     leaf_writes = {i: leaves for i, leaves in leaf_writes.items() if i not in skipped}
-    warnings = (_window_warnings(name, spec, items, window) + library_warnings
+    warnings = (_window_warnings(conn, name, spec, items, window) + library_warnings
                 + [text for i, texts in sorted(placed_warnings.items()) if i not in skipped
                    for text in texts]
                 + _object_warnings(name, items, ready)
