@@ -728,3 +728,15 @@ def test_a_stopped_readback_still_reports_the_commit():
     conn._core.tapir_responses["GetDetailsOfElements"] = details
     out = modify_elements(conn, [{"guid": "CW-1", "zoneRel": "None"}], dry_run=False)
     assert out["unconfirmed"]["count"] == 1 and "stopped" in out["stopped"]["message"]
+
+
+def test_a_column_segment_that_landed_is_not_reported_as_not_applied():
+    # Live 24.12.2026: the depth read 0.44, and the report said it was not applied.
+    project = ModifyProject(version="3.1.0")
+    column = _with(project, "COLUMN-1", "Column", segments=[{"depth": 0.3, "width": 0.3}])
+    changes = [{"guid": column, "segments": [{"segmentIndex": 0, "depth": 0.44}]}]
+    [planned] = modify_elements(project.connect(), changes)["planned"]
+    assert planned["changes"]["segments"] == {"current": {"segment 0": {"depth": 0.3}},
+                                              "new": {"segment 0": {"depth": 0.44}}}
+    out = _commit(project, changes)
+    assert out["modified"] == 1 and "not_applied" not in out

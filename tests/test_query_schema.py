@@ -12,7 +12,7 @@ from archicad_mcp.core.query_schema import (
     element_type_names,
     groups_to_dicts,
 )
-from archicad_mcp.criteria import OPERATORS
+from archicad_mcp.criteria import MEP_TYPES, OPERATORS
 from archicad_mcp.server import build_server
 from tests.conftest import FakeCore
 from tests.fixtures import api_replays
@@ -53,7 +53,8 @@ async def test_the_schema_enumerates_operators_and_element_types():
     assert group.get("additionalProperties") is False
     types = _resolve(schema, group["properties"]["element_types"])
     enum_holder = next(v for v in types.get("anyOf", [types]) if v.get("type") == "array")
-    assert set(_resolve(schema, enum_holder["items"])["enum"]) == set(element_type_names())
+    assert set(_resolve(schema, enum_holder["items"])["enum"]) == \
+        set(element_type_names()) | MEP_TYPES
     comparison = _resolve(schema, group["properties"]["comparisons"]["items"])
     assert set(_resolve(schema, comparison["properties"]["operator"])["enum"]) == OPERATORS
     assert group["properties"]["element_types_operator"]["enum"] == ["is", "is_not"]

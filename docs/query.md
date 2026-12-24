@@ -94,7 +94,7 @@ combine with **OR**. Inside a group:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `element_types` | every type | Archicad type names: `Wall`, `Slab`, `Zone`, `CutPlane`, ... `"all"` explicitly means every type. `"Unknown"` is an element neither API can type (native MEP routes, segments, nodes); it is matched over the whole plan, so it is slower. |
+| `element_types` | every type | Archicad type names: `Wall`, `Slab`, `Zone`, `CutPlane`, ... `"all"` explicitly means every type. `"Unknown"` is an element neither API can type (native MEP routes, segments, nodes). Tapir 3.1.0 names those by MEP type (`RoutingElement`, `RigidSegment`, `Terminal`, ...), which can be asked for too, except a route's own segments and nodes, which stay `"Unknown"`; `"Unknown"` finds them all on any Tapir. Both are matched over the whole plan, so they are slower. |
 | `element_types_operator` | `is` | `is_not` keeps elements whose type is none of the listed ones. |
 | `logical_operator` | `and` | How the group's comparisons combine. |
 | `comparisons` | `[]` | List of `{property, operator, value}`. |

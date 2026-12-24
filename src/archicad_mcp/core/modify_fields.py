@@ -168,6 +168,32 @@ FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
     ("ModifyCurtainWalls", "distanceInside"): (3, 0, 0),
     ("ModifyCurtainWalls", "distanceOutside"): (3, 0, 0),
     ("ModifyCurtainWalls", "zoneRel"): (3, 0, 0),
+    ("ModifyAngleDimensions", "customText"): (3, 1, 0),
+    ("ModifyAngleDimensions", "textContent"): (3, 1, 0),
+    ("ModifyCurtainWallPanels", "centroid"): (3, 1, 0),
+    ("ModifyCurtainWallPanels", "className"): (3, 1, 0),
+    ("ModifyCurtainWallPanels", "isDefaultSubElement"): (3, 1, 0),
+    ("ModifyCurtainWallPanels", "isHidden"): (3, 1, 0),
+    ("ModifyCurtainWalls", "boundaryFrameClass"): (3, 1, 0),
+    ("ModifyCurtainWalls", "cornerFrameClass"): (3, 1, 0),
+    ("ModifyCurtainWalls", "cutFillBackgroundPen"): (3, 1, 0),
+    ("ModifyCurtainWalls", "cutFillPen"): (3, 1, 0),
+    ("ModifyCurtainWalls", "junctionType"): (3, 1, 0),
+    ("ModifyCurtainWalls", "segment"): (3, 1, 0),
+    ("ModifyCurtainWalls", "segmentDefaults"): (3, 1, 0),
+    ("ModifyDetailMarkers", "markerReference"): (3, 1, 0),
+    ("ModifyDoors", "jambDepthHead"): (3, 1, 0),
+    ("ModifyDoors", "jambDepthLeft"): (3, 1, 0),
+    ("ModifyDoors", "jambDepthRight"): (3, 1, 0),
+    ("ModifyDoors", "jambDepthSill"): (3, 1, 0),
+    ("ModifyDoors", "wallCutUsing"): (3, 1, 0),
+    ("ModifyRoofs", "edgeTrim"): (3, 1, 0),
+    ("ModifyRoofs", "junctionOrder"): (3, 1, 0),
+    ("ModifyWindows", "jambDepthHead"): (3, 1, 0),
+    ("ModifyWindows", "jambDepthLeft"): (3, 1, 0),
+    ("ModifyWindows", "jambDepthRight"): (3, 1, 0),
+    ("ModifyWindows", "jambDepthSill"): (3, 1, 0),
+    ("ModifyWindows", "wallCutUsing"): (3, 1, 0),
 }
 # Parts of an older field a command took only from a later Tapir, by path inside the
 # field's value ("a.b" a key below a key, "[]" every item of a list): the first new key
@@ -195,6 +221,12 @@ SUBFIELD_SINCE: dict[tuple[str, str], tuple[tuple[str, ...], tuple[int, int, int
     ("ModifyStairs", "structures"): (("[].libraryPartGuid",), (3, 0, 0)),
     ("ModifyStairs", "treads"): (("[].isCustom", "[].libraryPartGuid", "[].zOffset"),
                                  (3, 0, 0)),
+}
+# The same for the 3.1.0 definitions against the 3.0.0 ones, in fields that already have an
+# entry above (a railing segment's skewing) or gained their first part since.
+SUBFIELD_SINCE_3_1: dict[tuple[str, str], tuple[tuple[str, ...], tuple[int, int, int]]] = {
+    ("ModifyRailings", "segments"): (("[].relativeSkewingAngle", "[].skewAngle",
+                                      "[].slantAngle", "[].toprail.symbolId"), (3, 1, 0)),
 }
 # Commands sent only from the Tapir release that brought them. A build of Tapir's main
 # before it may register the command with another schema, so the version is checked as
@@ -296,6 +328,17 @@ def command_for(element_type: str, typed: dict) -> str | None:
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
 _STORY_NOT_FLOOR = "give the story as 'story', not floorIndex"
+# linkToSettings: its homeStoryDifference counts from the story shown at the moment, and
+# newCreationMode only tells Archicad how to place a new element.
+_STORY_NOT_LINK = ("give the story as 'story', not linkToSettings: its homeStoryDifference "
+                   "counts from the story Archicad shows at the moment")
+# Tapir 3.1.0 takes these, writes them every way the API has, finds them unchanged and fails
+# the element's whole change (its definitions say so, field by field).
+_NOT_KEPT = ("Archicad keeps no value written to this field through its API (Tapir's own "
+             "definition says so), and Tapir then fails the element's whole change")
+_LINK_COMMANDS = ("ModifyBeams", "ModifyColumns", "ModifyCurtainWalls", "ModifyLamps",
+                  "ModifyMeshes", "ModifyMorphs", "ModifyObjects", "ModifyRoofs",
+                  "ModifySlabs", "ModifyStairs", "ModifyWalls")
 _REFUSED: dict[tuple[str, str], str] = {
     ("ModifyObjects", "offset"): _DISCARDED,
     ("ModifyObjects", "useFixedAngle"): _DISCARDED,
@@ -305,7 +348,43 @@ _REFUSED: dict[tuple[str, str], str] = {
     ("ModifyMeshes", "floorIndex"): _STORY_NOT_FLOOR,
     ("ModifyTexts", "floorIndex"): _STORY_NOT_FLOOR,
     ("ModifyRailings", "floorIndex"): _STORY_NOT_FLOOR,
+    **{(command, "linkToSettings"): _STORY_NOT_LINK for command in _LINK_COMMANDS},
+    ("ModifyBeams", "junctionSequence"): _NOT_KEPT,
+    ("ModifyWalls", "connectionPriority"): _NOT_KEPT,
+    ("ModifyHatches", "areaTextContent"): _NOT_KEPT,
+    ("ModifyHatches", "areaTextLayerId"): _NOT_KEPT,
+    ("ModifyHatches", "areaTextLeaderPoints"): _NOT_KEPT,
+    ("ModifyCurtainWalls", "boundaryFramePosition"): _NOT_KEPT,
+    ("ModifyCurtainWalls", "junctionPlacement"): _NOT_KEPT,
+    # Of the junction and the accessory it keeps only the junction's libraryPartIndex.
+    ("ModifyCurtainWalls", "accessoryType"): _NOT_KEPT,
 }
+
+# Fields Tapir writes in a change of their own and refuses beside any other field of the
+# command (Tapir 3.1.0's definitions): each group goes without the command's other fields.
+_OWN_CHANGE: dict[str, tuple[frozenset[str], ...]] = {
+    "ModifyCurtainWalls": (
+        frozenset({"segment"}),
+        frozenset({"segmentDefaults", "cornerFrameClass", "boundaryFrameClass",
+                   "junctionType"})),
+    "ModifyCurtainWallPanels": (
+        frozenset({"centroid", "isHidden", "isDefaultSubElement", "className"}),),
+}
+
+
+def _own_change_refusal(command: str, field: str, fields: dict) -> str | None:
+    """Why `field` cannot share a change with the element's other fields, or None. Story,
+    layer, draw order and ID go out with another command, so they never count."""
+    others = set(fields) - COMMON_FIELDS - {"elementId", ID_KEYS.get(command)}
+    for group in _OWN_CHANGE.get(command, ()):
+        beside = others - group
+        if field in group and beside:
+            return (f"{command} takes {field} in a change of its own, not with "
+                    f"{', '.join(sorted(beside))}: send them in two calls")
+        if field not in group and others & group:
+            return (f"{command} takes {', '.join(sorted(others & group))} in a change of its "
+                    f"own, not with {field}: send them in two calls")
+    return None
 
 # Fields Tapir ignores unless the outline is sent with them.
 _NEEDS_OUTLINE: dict[tuple[str, str], str] = {
@@ -339,6 +418,12 @@ _READ_KEYS: dict[tuple[str, str], str] = {
     ("ModifyDetailMarkers", "name"): "detailName",
 }
 _NO_READ = frozenset({
+    # Read under other names or in another shape (cornerFrameInfo, boundaryFrameInfo and
+    # junctionInfo give the library part flat, linkData gives the marker's GUIDs, a segment is
+    # an element of its own). Tapir reads each back itself and fails what was not kept.
+    ("ModifyCurtainWalls", "cornerFrameClass"), ("ModifyCurtainWalls", "boundaryFrameClass"),
+    ("ModifyCurtainWalls", "junctionType"), ("ModifyCurtainWalls", "segment"),
+    ("ModifyDetailMarkers", "markerReference"),
     # Read as referenceLine and per segment, not in the frame the write takes.
     ("ModifyCurtainWalls", "coordinates"), ("ModifyCurtainWalls", "cells"),
     ("ModifyWindows", "reveal"), ("ModifyWindows", "revealDepthOffset"),
@@ -352,6 +437,15 @@ _NO_READ = frozenset({
     # RadialDimensionDetails (its textContent shows it).
     ("ModifyPolylines", "lineTypeIndex"), ("ModifyRadialDimensions", "customText"),
 })
+
+# List fields whose items change single parts, and the key that picks a part by its place in
+# the list GetDetailsOfElements returns (without it, the item's own place picks it).
+_PICKED_PARTS: dict[tuple[str, str], str] = {
+    ("ModifyBeams", "segments"): "segmentIndex",
+    ("ModifyColumns", "segments"): "segmentIndex",
+    ("ModifyRailings", "segments"): "index",
+    ("ModifyRailings", "nodes"): "index",
+}
 
 # Partial values completed from the current read, and the key they come from.
 _COMPLETE_FROM: dict[tuple[str, str], str] = {
@@ -509,16 +603,20 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
         return (f"{command} takes {field} from Tapir {'.'.join(map(str, since))}, and this "
                 f"Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
     value = fields.get(field)
-    subfields, since = SUBFIELD_SINCE.get((command, field), ((), None))
-    newer = [path for path in subfields if _carries(value, path)]
-    if newer and tapir < since:
-        return (f"{command} takes {', '.join(f'{field}.{p}' for p in newer)} from Tapir "
-                f"{'.'.join(map(str, since))}, and this Archicad has "
-                f"{'.'.join(map(str, tapir))}; install_tapir updates it")
+    for table in (SUBFIELD_SINCE, SUBFIELD_SINCE_3_1):
+        subfields, since = table.get((command, field), ((), None))
+        newer = [path for path in subfields if _carries(value, path)]
+        if newer and tapir < since:
+            return (f"{command} takes {', '.join(f'{field}.{p}' for p in newer)} from Tapir "
+                    f"{'.'.join(map(str, since))}, and this Archicad has "
+                    f"{'.'.join(map(str, tapir))}; install_tapir updates it")
     since = VALUE_SINCE.get((command, field, value)) if isinstance(value, str) else None
     if since is not None and tapir < since:
         return (f"{command} takes {field} {value} from Tapir {'.'.join(map(str, since))}, "
                 f"and this Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
+    mixed = _own_change_refusal(command, field, fields)
+    if mixed is not None:
+        return mixed
     cut = _CUT_NEEDS_SLANT.get(command)
     if cut is not None and field in ("begCut", "endCut") and isinstance(value, dict) \
             and value.get("cutType") == cut[0] and "slantAngle" not in fields \
@@ -596,6 +694,30 @@ def complete(command: str, field: str, value, entry: dict):
     return _merge(base, value)
 
 
+def picked_parts(command: str, field: str, items) -> dict | None:
+    """The items of a field that changes single parts, by the part each picks ("segment 0"),
+    or None for any other field. A read's items pick by place."""
+    pick = _PICKED_PARTS.get((command, field))
+    if pick is None or not isinstance(items, list):
+        return None
+    parts: dict[str, dict] = {}
+    for place, item in enumerate(items):
+        if isinstance(item, dict):
+            label = f"{field.removesuffix('s')} {item.get(pick, place)}"
+            given = {key: value for key, value in item.items() if key != pick}
+            parts[label] = _merge(parts.get(label, {}), given)
+    return parts
+
+
+def _shows(read, sent) -> bool:
+    """Whether a read has every key sent, so that comparing the two means something. The
+    items of a list inside a part pick parts of their own, which no read shows by place."""
+    if isinstance(sent, dict):
+        return isinstance(read, dict) and all(
+            key in read and _shows(read[key], value) for key, value in sent.items())
+    return not (isinstance(sent, list) and any(isinstance(item, dict) for item in sent))
+
+
 def current_value(command: str, field: str, entry: dict):
     """The field's current value in the frame the write takes, or None when no
     read holds it."""
@@ -614,6 +736,8 @@ def current_value(command: str, field: str, entry: dict):
         if not isinstance(classes, list):
             return None
         return {class_label(c): copy.deepcopy(c) for c in classes if isinstance(c, dict)}
+    if (command, field) in _PICKED_PARTS:
+        return copy.deepcopy(picked_parts(command, field, details.get(field)))
     if command == "ModifyRoofs" and field == "levels":
         levels = details.get("levels")
         if not isinstance(levels, list):
@@ -642,11 +766,16 @@ def expected_read(command: str, field: str, sent, entry: dict):
     if command == "ModifyTexts" and field == "coordinate" and isinstance(sent, dict):
         # The z only picks the story; the read shows that story's level.
         return {axis: sent[axis] for axis in ("x", "y") if axis in sent}
-    return sent
+    parts = picked_parts(command, field, sent)
+    return sent if parts is None else parts
 
 
-def compared(command: str, field: str) -> bool:
-    """Whether a readback compares this field (False: geometry lists, no read)."""
+def compared(command: str, field: str, sent=None, entry: dict | None = None) -> bool:
+    """Whether a readback compares this field (False: geometry lists, no read, a part of
+    which the read does not show every key sent)."""
+    parts = picked_parts(command, field, sent)
+    if parts is not None:
+        return _shows(current_value(command, field, entry or {}), parts)
     return (field not in _LIST_FIELDS and (command, field) not in _NO_READ
             and (command, field) not in _POLYGON_FIELDS)
 
@@ -725,6 +854,9 @@ def side_effects(command: str, fields: dict, entry: dict,
             and details.get("classIndex") == -1:
         out.append("the panel's own settings are replaced by those of class "
                    f"{fields['classIndex']}")
+    if command == "ModifyCurtainWallPanels" and fields.get("isHidden") is True:
+        out.append("isHidden true deletes the panel from its curtain wall and leaves its cell "
+                   "empty; isHidden false brings it back")
     if command == CURTAIN_WALL_CLASSES:
         for name, word in CLASS_LISTS.items():
             if name in fields:

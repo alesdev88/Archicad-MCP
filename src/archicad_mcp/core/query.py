@@ -39,6 +39,7 @@ from collections import Counter, defaultdict
 
 from archicad_mcp.connection import ArchicadConnection
 from archicad_mcp.criteria import (
+    MEP_TYPES,
     Cell,
     ClassificationTree,
     Comparison,
@@ -46,9 +47,11 @@ from archicad_mcp.criteria import (
     CriteriaGroup,
     group_matches,
     needs_story,
+    only_read_back,
     parse_groups,
     properties_referenced,
     systems_referenced,
+    type_in,
 )
 from archicad_mcp.extract import (
     ELEMENT_TABLE,
@@ -66,12 +69,37 @@ from archicad_mcp.extract import (
     resolve_property_ids,
     selection_coverage_of,
 )
+from archicad_mcp.tapir_requirements import _key, installed_version
 
 # The operators that tell a cell's statuses apart. GetElementTable answers an
 # empty string both for an element with no value and for one the property is
 # not available for, so a property one of these tests keeps the property read.
 _STATUS_OPERATORS = frozenset({"is_user_undefined", "is_not_user_undefined",
                                "available", "not_available"})
+
+
+# The first Tapir whose GetDetailsOfElements names native MEP elements by their MEP type, and
+# the first Archicad it does so on.
+MEP_TYPES_TAPIR = (3, 1, 0)
+MEP_TYPES_ARCHICAD = 28
+
+
+def _mep_names_note(conn: ArchicadConnection, asked: list[str]) -> str | None:
+    """Why asking for MEP elements by type finds none here, or None when it can."""
+    names = ", ".join(asked)
+    if not conn.tapir_available():
+        return (f"{names}: only Tapir lists and names MEP elements, and this Archicad has "
+                "none loaded (install_tapir installs it)")
+    version = installed_version(conn)
+    if version is None or _key(version) < MEP_TYPES_TAPIR:
+        return (f"{names}: Tapir names MEP elements by type from 3.1.0, and this "
+                "Archicad has an older one, which types them all 'Unknown'; ask for "
+                "'Unknown' instead, or update with install_tapir")
+    archicad = conn.archicad_version()
+    if archicad is not None and archicad < MEP_TYPES_ARCHICAD:
+        return (f"{names}: Tapir names MEP elements by type from Archicad "
+                f"{MEP_TYPES_ARCHICAD}, and this is {archicad}; ask for 'Unknown' instead")
+    return None
 
 
 def _starting_sets(conn: ArchicadConnection, groups: list[CriteriaGroup],
@@ -86,20 +114,31 @@ def _starting_sets(conn: ArchicadConnection, groups: list[CriteriaGroup],
     all_types: dict[str, str] = {}
     types: dict[str, str] = {}
     sets: list[list[str]] = []
-    for grp in groups:
-        if grp.element_types and grp.element_types_operator == "is":
-            guids: list[str] = []
-            for t in grp.element_types:
-                found = get_element_ids_of_type(conn, t)
-                guids.extend(found)
-                types.update({g: t for g in found})
-            sets.append(guids)
-            continue
+
+    def read_whole_plan() -> list[str]:
+        nonlocal all_guids, all_types
         if all_guids is None:
             all_guids = get_all_element_ids(conn)
             all_types = _fetch_types(conn, all_guids) if all_guids else {}
             types.update(all_types)
-        sets.append([g for g in all_guids if grp.type_matches(all_types.get(g, ""))])
+        return all_guids
+
+    for grp in groups:
+        if grp.element_types and grp.element_types_operator == "is":
+            guids: list[str] = []
+            for t in grp.element_types:
+                if only_read_back(t):
+                    # Keep the type read: "Unknown" and a MEP type name the same element, so
+                    # the name asked for in one group would hide it from another.
+                    guids.extend(g for g in read_whole_plan()
+                                 if type_in(all_types.get(g), (t,)))
+                    continue
+                found = get_element_ids_of_type(conn, t)
+                guids.extend(found)
+                types.update({g: t for g in found})
+            sets.append(list(dict.fromkeys(guids)))
+            continue
+        sets.append([g for g in read_whole_plan() if grp.type_matches(all_types.get(g, ""))])
     return sets, types
 
 
@@ -119,6 +158,9 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
     sets, types = _starting_sets(conn, parsed, selection_only)
     candidates = list(dict.fromkeys(g for s in sets for g in s))
     notes: list[str] = []
+    mep = sorted({t for grp in parsed for t in grp.element_types} & MEP_TYPES)
+    if mep and (note := _mep_names_note(conn, mep)):
+        notes.append(note)
 
     # ---- cheap data: story and classifications ----
     floors: dict[str, int | None] = {}

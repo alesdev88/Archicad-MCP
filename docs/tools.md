@@ -141,9 +141,10 @@ beam, is refused unless the element is slanted: Archicad would make it the other
 plane and lose the cut it had. Archicad 29 does not turn an existing wall polygonal
 or back, so such a change comes back under `failed`; a polygonal wall is made new
 with `create_elements`. A dimension changes its settings only,
-never its measured lines or arc. A curtain wall panel takes `classIndex` alone,
+never its measured lines or arc. A curtain wall panel takes `classIndex`,
 the panel class (1 or more; the dry run shows the current `className` beside it),
-and is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+or, from Tapir 3.1.0 and in a call without `classIndex`, `isHidden` (true deletes the
+panel, false brings it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
 with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
 answers that Archicad accepted the change but did not apply it, and the commit
 lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
@@ -156,8 +157,18 @@ that would change nothing on a picture (every field given already has that
 value) is skipped either way, since Archicad would replace the picture all the
 same. The dry run warns about each picture, and `replaced` in the result lists
 `guid` and `new_guid` of every picture replaced. MEP elements stay in the
-gateway (`ModifyMEPElements`): Tapir names them `Unknown`, so the tool cannot choose a
-command from the type.
+gateway (`ModifyMEPElements`).
+
+On Tapir 3.1.0 windows and doors also take the insets of their opening
+(`jambDepthLeft`, `jambDepthRight`, `jambDepthHead`, `jambDepthSill`) and `wallCutUsing`,
+roofs `junctionOrder` (Archicad keeps only some values) and `edgeTrim`, angle dimensions `textContent` and `customText`,
+detail and worksheet markers `markerReference`, and a railing's segments their slant and
+skew angles and the top rail's `symbolId`. Some fields that Tapir's schema lists are
+refused with the reason: `linkToSettings` on every type (give `story`), and those
+Archicad never keeps, which would fail the element's whole change (a beam's
+`junctionSequence`, a wall's `connectionPriority`, a hatch's `areaTextContent`, `areaTextLayerId` and
+`areaTextLeaderPoints`, a curtain wall's `boundaryFramePosition`, `junctionPlacement`
+and `accessoryType`).
 
 On Tapir 2.2.0 a curtain wall takes `frameClasses` and `panelClasses`: its custom frame
 classes (4 and up) and its panel classes (1 and up), each picked by `classIndex` or
@@ -167,7 +178,10 @@ class in that curtain wall takes the change. A curtain wall's other settings go 
 `ModifyCurtainWalls`, in a call that names no class list (one command per element): its
 height, bottom `zCoordinate` (absolute, it picks the story), side, offset, nominal width,
 patterns, pens and line types (by name), and from Tapir 3.0.0 its `boundaryFrame` and
-`cornerFrame`, `zoneRel`, `distanceInside` and `distanceOutside`. Its `coordinates` and
+`cornerFrame`, `zoneRel`, `distanceInside` and `distanceOutside`, from 3.1.0 its
+`cutFillPen` and `cutFillBackgroundPen`. `segmentDefaults`, `cornerFrameClass`,
+`boundaryFrameClass` and `junctionType` (3.1.0) go in a call without its other settings,
+and `segment`, one placed segment, in a call of its own. Its `coordinates` and
 `cells` are not read back. Live on Archicad 29, frame contours
 and panel thickness landed and read back; a panel class surface did not: Archicad
 accepted it and applied nothing, and the commit lists it under `failed`.
@@ -259,7 +273,8 @@ reason. It warns about an object without `dimensions` (it would take the tool's
 current size), about `offset` and `useFixedAngle` (Archicad discards them), and
 about a door or window without `sillHeight`. On Tapir 1.7.3 most types also take
 the Element ID as `id`. Model elements are placed from the floor plan or the 3D
-window; 2D elements go into the active drawing window, or, on a Tapir newer than
+window (from Tapir 3.1.0 an object or lamp sent from a section, an elevation or a 3D
+document lands on the floor plan); 2D elements go into the active drawing window, or, on a Tapir newer than
 1.8.0, into the database given as `database` (a `{"guid": ...}`, for lines, arcs,
 circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
 2.1.0 level dimensions, into a floor plan, worksheet or detail). With `database`,
@@ -397,8 +412,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-920 commands with the Tapir 3.0.0 definitions (73 official, 847 Tapir), 401
-reads and 519 writes. The write half needs `confirm=true`, because it can reach
+922 commands with the Tapir 3.1.0 definitions (73 official, 849 Tapir), 402
+reads and 520 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`; its form shows the command and its
 parameters (only with **Confirm changes in forms** on). The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)

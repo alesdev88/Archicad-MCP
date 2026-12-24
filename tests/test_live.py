@@ -430,6 +430,10 @@ def test_live_enum_round_trip_and_default_clear(definition_model):
 def test_live_edit_attributes_canary_round_trip(definition_model):
     from archicad_mcp.core.attribute_edit import edit_attributes
     conn = definition_model
+    window = conn.tapir("GetCurrentWindowType")["currentWindowType"]
+    if window != "FloorPlan":
+        # edit_attributes would refuse to delete the canary layer again.
+        pytest.skip(f"a layer is deleted only from the floor plan; the window is {window}")
 
     def table():
         return {t: sorted((a["name"], a["attributeId"]["guid"]) for a in conn.tapir(

@@ -195,6 +195,29 @@ class Comparison:
         return self.property[len(CLASSIFICATION_PREFIX):]
 
 
+# The type of an element neither API can name: Tapir's own word for it.
+UNTYPED = "Unknown"
+# How Tapir 3.1.0 names a native MEP element (its MEPElementType, a test compares them);
+# every Tapir before it typed one "Unknown".
+MEP_TYPES = frozenset({
+    "RoutingElement", "RigidSegment", "Elbow", "Transition", "Branch", "Terminal",
+    "Accessory", "Equipment", "Fitting", "FlexibleSegment", "TakeOff", "ElectricalPanel",
+    "ElectricalDevice", "ElectricalCircuit",
+})
+
+
+def only_read_back(element_type: str | None) -> bool:
+    """Whether no command filters by the type (UNTYPED, a MEP type): its elements are found
+    only by reading the types of the whole plan."""
+    return element_type == UNTYPED or element_type in MEP_TYPES
+
+
+def type_in(element_type: str | None, names: Iterable[str]) -> bool:
+    """Whether an element of `element_type` is meant by `names`. "Unknown" also means the
+    MEP types, so a query or rule written for it finds native MEP elements on any Tapir."""
+    return element_type in names or (element_type in MEP_TYPES and UNTYPED in names)
+
+
 @dataclass(frozen=True)
 class CriteriaGroup:
     comparisons: tuple[Comparison, ...] = ()
@@ -205,7 +228,7 @@ class CriteriaGroup:
     def type_matches(self, element_type: str) -> bool:
         if not self.element_types:
             return True
-        hit = element_type in self.element_types
+        hit = type_in(element_type, self.element_types)
         return hit if self.element_types_operator == "is" else not hit
 
 

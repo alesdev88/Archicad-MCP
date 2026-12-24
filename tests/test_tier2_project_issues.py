@@ -3,6 +3,7 @@ from pathlib import PureWindowsPath
 
 import pytest
 from fastmcp import Client
+from multiconn_archicad.errors import TapirCommandError
 
 import archicad_mcp.server as server_mod
 from archicad_mcp.connection import ArchicadConnection
@@ -53,6 +54,17 @@ async def test_project_info_with_tapir(core):
     assert payload["project"]["projectName"] == "Test House"
     assert len(payload["stories"]) == 2
     assert payload["geolocation_present"] is True
+
+
+async def test_project_info_survives_a_location_archicad_cannot_read(core):
+    """Tapir 3.1.0 answers an error there, where an older one answered zeros."""
+    def refuse(_):
+        raise TapirCommandError(message="Failed to get the geolocation.", code=-2130313112)
+    core.tapir_responses["GetGeoLocation"] = refuse
+    payload = await call("get_project_info")
+    assert payload["project"]["projectName"] == "Test House"
+    assert payload["geolocation_present"] is None
+    assert "Failed to get the geolocation" in payload["geolocation_error"]
 
 
 async def test_project_info_without_tapir(monkeypatch):

@@ -148,9 +148,14 @@ def _resolve_refs(schema, definitions, seen=None):
             ref = schema["$ref"]
             if ref.startswith("#/"):
                 key = ref[2:]
-                if key in seen:
-                    return {}
-                return _resolve_refs(definitions[key], definitions, seen | {key})
+                target = {} if key in seen else \
+                    _resolve_refs(definitions[key], definitions, seen | {key})
+                # What Tapir says of this one field stands beside the $ref (2039 places in
+                # 3.1.0, "Archicad does not keep it" among them); the shared definition's
+                # own description is about the type.
+                if "description" in schema and isinstance(target, dict):
+                    return {**target, "description": schema["description"]}
+                return target
         return {k: _resolve_refs(v, definitions, seen) for k, v in schema.items()}
     if isinstance(schema, list):
         return [_resolve_refs(item, definitions, seen) for item in schema]

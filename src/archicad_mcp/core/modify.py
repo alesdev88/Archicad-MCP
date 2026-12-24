@@ -406,11 +406,15 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         # An attribute shows by the name it was given; anything else shows as
         # sent, completed, so it compares with the current value.
         new = shown if isinstance(shown, str) and shown is value else sent
-        current, new = _shown_pair(current, new, value)
+        parts = mf.picked_parts(command, name, sent)
+        if parts is None:
+            current, new = _shown_pair(current, new, value)
+        else:
+            current, new = _project(current or {}, parts), parts
         current = mf.labelled(command, name, current, p.entry)
         p.display[name] = {"current": _shown_current(name, current, ctx),
                            "new": mf.summarize(new)}
-        if mf.compared(command, name):
+        if mf.compared(command, name, sent, p.entry):
             p.expected[name] = mf.expected_read(command, name, sent, p.entry)
     refused = _schema_refusal(command, p.item)
     if refused is not None:

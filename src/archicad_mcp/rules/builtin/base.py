@@ -10,6 +10,7 @@ from archicad_mcp.criteria import (
     CriteriaError,
     comparison_matches,
     parse_comparison,
+    type_in,
 )
 from archicad_mcp.rules.types import ElementInfo, ModelSnapshot, RuleConfigError, RuleResult, Severity
 
@@ -27,7 +28,8 @@ class AppliesTo:
     where: tuple[Comparison, ...] = ()
 
     def matches(self, element: ElementInfo) -> bool:
-        if self.element_type not in (None, "*") and element.element_type != self.element_type:
+        if self.element_type not in (None, "*") \
+                and not type_in(element.element_type, (self.element_type,)):
             return False
         return all(comparison_matches(c, self._cell(element, c)) for c in self.where)
 
@@ -114,7 +116,7 @@ def split_unread(rule, snapshot: ModelSnapshot, names: Iterable[str]) -> ReadSpl
     names = frozenset(names)
     readable, unread = [], []
     for e in snapshot.elements:
-        accepted = wanted in (None, "*") or e.element_type == wanted
+        accepted = wanted in (None, "*") or type_in(e.element_type, (wanted,))
         (unread if accepted and names & e.not_read.keys() else readable).append(e)
     return ReadSplit(tuple(readable), tuple(unread), names)
 
