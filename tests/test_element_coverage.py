@@ -163,7 +163,7 @@ async def test_query_by_unknown_type_filters_in_the_server(core):
 
 
 def _mep_core(version):
-    """Tapir 3.1.0 names a native MEP element by its MEP type (its source, not tried live)."""
+    """Tapir 3.1.0 names a native MEP element by its MEP type (live 24.12.2026)."""
     core = make_core()
     core.tapir_responses["GetAddOnVersion"] = {"version": version}
     if version == "3.1.0":

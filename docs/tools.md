@@ -144,7 +144,7 @@ with `create_elements`. A dimension changes its settings only,
 never its measured lines or arc. A curtain wall panel takes `classIndex`,
 the panel class (1 or more; the dry run shows the current `className` beside it),
 or, from Tapir 3.1.0 and in a call without `classIndex`, `isHidden` (true deletes the
-panel, false is meant to bring it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
+panel, false brings it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
 with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
 answers that Archicad accepted the change but did not apply it, and the commit
 lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
@@ -161,7 +161,7 @@ gateway (`ModifyMEPElements`).
 
 On Tapir 3.1.0 windows and doors also take the insets of their opening
 (`jambDepthLeft`, `jambDepthRight`, `jambDepthHead`, `jambDepthSill`) and `wallCutUsing`,
-roofs `junctionOrder` and `edgeTrim`, angle dimensions `textContent` and `customText`,
+roofs `junctionOrder` (Archicad keeps only some values) and `edgeTrim`, angle dimensions `textContent` and `customText`,
 detail and worksheet markers `markerReference`, and a railing's segments their slant and
 skew angles and the top rail's `symbolId`. Some fields that Tapir's schema lists are
 refused with the reason: `linkToSettings` on every type (give `story`), and those

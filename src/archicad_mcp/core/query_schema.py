@@ -71,7 +71,8 @@ class GroupSpec(BaseModel):
         "but has no type in the official API or Tapir's own list: a native MEP "
         "route, segment or node. Tapir 3.1.0 names those by MEP type "
         "(RoutingElement, RigidSegment, Terminal, ...), which can be asked for "
-        "too; an older Tapir finds them as 'Unknown' only. Both are matched "
+        "too, except a route's own segments and nodes, which stay 'Unknown'; an "
+        "older Tapir finds them all as 'Unknown' only. Both are matched "
         "over the whole plan, so they are slower."))
     element_types_operator: Literal["is", "is_not"] = Field(default="is", description=(
         "'is' keeps the listed types, 'is_not' keeps every other type."))

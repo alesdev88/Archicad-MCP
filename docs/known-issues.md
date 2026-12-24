@@ -952,7 +952,7 @@ from Tapir 2.0.1; they are gated.
 
 Not run: a stop of a long read, Archicad 30, an older Tapir against the new gates.
 
-## Tapir 3.1.0: the sync, 23.12.2026
+## Tapir 3.1.0: the sync, 23 and 24.12.2026
 
 The definitions synced from the 3.1.0 tag (released 21.12.2026). 848 stock Tapir commands, two
 of them new (`GetRenovationStatusOfElements`, `SetRenovationStatusOfElements`), none removed; no
@@ -977,9 +977,9 @@ correcting. `install_tapir` pins 3.1.0. What matters here:
   story shown at the moment; `story` says it exactly) on every type, also on walls, slabs,
   morphs, objects and lamps, which took it before; eight fields whose definitions say
   Archicad keeps no value (one of them fails the element's whole change); and fields Tapir
-  writes in a change of their own when others stand beside them (a panel's `isHidden` with `classIndex`, a
-  curtain wall's `segmentDefaults` with `height`). `isHidden: true` warns that it deletes the
-  panel.
+  writes in a change of their own when others stand beside them (a panel's `isHidden` with
+  `classIndex`, a curtain wall's `segmentDefaults` with `height`). `isHidden: true` warns that
+  it deletes the panel.
 - **Objects and lamps from a model view:** sent from a section, an elevation or a 3D document,
   3.1.0 creates them on the floor plan; before, they could land on another story with a
   success. `create_elements` no longer asks to switch windows there on 3.1.0.
@@ -992,11 +992,33 @@ correcting. `install_tapir` pins 3.1.0. What matters here:
   eleven reads a person can stop are the same ones. On macOS, Esc or a click in another
   application no longer stops a command.
 
-**Not run: any live check.** On 23.12.2026 the open Archicad 29 had Tapir 3.0.0 loaded and a real
-project in it. Everything above comes from the definitions and Tapir's source at the two tags,
-and from the offline tests. To check on MCP-Test with 3.1.0 loaded: a panel hidden and brought
-back, door insets, a roof's `junctionOrder`, an angle dimension's `customText`, a curtain
-wall's `segmentDefaults`, and an MEP element found as `Unknown` and by its type.
+Live, 24.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir 3.1.0), on
+elements made for the check and deleted after it; the project was not saved.
+
+- **MEP:** a duct route came as five parts: a `RoutingElement`, a `RigidSegment` and three that
+  stay `Unknown` (its routing segment and two nodes, for which Tapir has no MEP type).
+  `find_elements` found all five as `Unknown` and each type by its name.
+- **Landed and read back:** door and window insets and `wallCutUsing`, a roof's `edgeTrim`, an
+  angle dimension's `customText` and `textContent`, a curtain wall's `cutFillPen` and
+  `segmentDefaults`, a railing segment's `slantAngle`, a panel hidden and brought back. A detail
+  marker's `markerReference` lands too, and reads as `linkData`.
+- **A roof's `junctionOrder` takes only some values:** 4200, 4300 and 5200 were kept, 700 and 4100
+  were not; Tapir fails the change and names the value that stayed.
+- **The refusals hold:** sent straight to Tapir, a wall's `connectionPriority` and a beam's
+  `junctionSequence` failed as "not kept", and the wall's `height` sent beside it was put back.
+- **An object from a section** with z 3.5 came on the story above, at 3.5.
+- **`SetRenovationStatusOfElements`** set a wall. It answered an error for a railing and a duct
+  segment, which stayed `Existing`; its message speaks of doors and windows in both cases.
+- **Found and fixed, older than 3.1.0:** `modify_elements` reported every change of a beam's or a
+  column's `segments` and of a railing's `segments` or `nodes` under `not_applied` although it had
+  landed: it compared the items sent, which pick a part by index, with the whole list. It now
+  compares part by part, and counts as unverified a part the read does not show whole.
+- **Live suite:** 17 passed, 4 skipped, from the floor plan. The attribute canary left its layer
+  behind when the 3D window was active, since a layer is deleted only from the floor plan; it now
+  skips there.
+
+Not run: Archicad 30, an older Tapir against the new gates, a project whose location Archicad
+cannot read.
 
 ## Teamwork reservation: what Tapir reports and what is derived
 

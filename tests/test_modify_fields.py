@@ -608,3 +608,39 @@ def test_curtain_wall_settings_from_tapir_2_0_1_are_refused_on_an_older_one(fiel
 
 def test_curtain_wall_geometry_from_tapir_1_8_0_needs_no_field_gate():
     assert refusal("ModifyCurtainWalls", "height", {"height": 3.2}, CW, (1, 8, 0)) is None
+
+
+# ---------- parts of a list picked by their place (live 24.12.2026, Tapir 3.1.0) ----------
+
+RAILING = {"details": {"segments": [{"height": 1.0, "slantAngle": 1.57, "toprailModel": {
+    "visible": True}}, {"height": 1.0, "slantAngle": 1.57, "toprailModel": {"visible": True}}]}}
+
+
+def test_a_part_picked_by_its_index_compares_with_that_part_of_the_read():
+    sent = [{"index": 1, "slantAngle": 1.4}]
+    assert compared("ModifyRailings", "segments", sent, RAILING)
+    expected = expected_read("ModifyRailings", "segments", sent, RAILING)
+    assert expected == {"segment 1": {"slantAngle": 1.4}}
+    assert not values_match(expected, current_value("ModifyRailings", "segments", RAILING))
+    landed = {"details": {"segments": [RAILING["details"]["segments"][0],
+                                       {"height": 1.0, "slantAngle": 1.4}]}}
+    assert values_match(expected, current_value("ModifyRailings", "segments", landed))
+    other = {"details": {"segments": [{"slantAngle": 1.4}, {"slantAngle": 1.57}]}}
+    assert not values_match(expected, current_value("ModifyRailings", "segments", other))
+
+
+@pytest.mark.parametrize("command", ["ModifyBeams", "ModifyColumns"])
+def test_a_beam_or_column_segment_is_picked_by_its_index_or_its_place(command):
+    entry = {"details": {"segments": [{"depth": 0.3}, {"depth": 0.3}]}}
+    for sent in ([{"segmentIndex": 1, "depth": 0.4}], [{}, {"depth": 0.4}]):
+        assert expected_read(command, "segments", sent, entry)["segment 1"] == {"depth": 0.4}
+        assert compared(command, "segments", sent, entry)
+
+
+@pytest.mark.parametrize("sent", [
+    [{"index": 0, "toprail": {"visible": False}}],               # not in the read
+    [{"index": 0, "height": 1.1, "panels": [{"index": 0}]}],     # a list of parts of its own
+    [{"index": 5, "height": 1.1}],                               # no such segment
+])
+def test_a_part_the_read_does_not_show_whole_is_not_compared(sent):
+    assert not compared("ModifyRailings", "segments", sent, RAILING)

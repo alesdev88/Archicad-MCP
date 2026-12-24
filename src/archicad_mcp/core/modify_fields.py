@@ -438,6 +438,15 @@ _NO_READ = frozenset({
     ("ModifyPolylines", "lineTypeIndex"), ("ModifyRadialDimensions", "customText"),
 })
 
+# List fields whose items change single parts, and the key that picks a part by its place in
+# the list GetDetailsOfElements returns (without it, the item's own place picks it).
+_PICKED_PARTS: dict[tuple[str, str], str] = {
+    ("ModifyBeams", "segments"): "segmentIndex",
+    ("ModifyColumns", "segments"): "segmentIndex",
+    ("ModifyRailings", "segments"): "index",
+    ("ModifyRailings", "nodes"): "index",
+}
+
 # Partial values completed from the current read, and the key they come from.
 _COMPLETE_FROM: dict[tuple[str, str], str] = {
     ("ModifyObjects", "coordinates"): "origin",
@@ -685,6 +694,30 @@ def complete(command: str, field: str, value, entry: dict):
     return _merge(base, value)
 
 
+def picked_parts(command: str, field: str, items) -> dict | None:
+    """The items of a field that changes single parts, by the part each picks ("segment 0"),
+    or None for any other field. A read's items pick by place."""
+    pick = _PICKED_PARTS.get((command, field))
+    if pick is None or not isinstance(items, list):
+        return None
+    parts: dict[str, dict] = {}
+    for place, item in enumerate(items):
+        if isinstance(item, dict):
+            label = f"{field.removesuffix('s')} {item.get(pick, place)}"
+            given = {key: value for key, value in item.items() if key != pick}
+            parts[label] = _merge(parts.get(label, {}), given)
+    return parts
+
+
+def _shows(read, sent) -> bool:
+    """Whether a read has every key sent, so that comparing the two means something. The
+    items of a list inside a part pick parts of their own, which no read shows by place."""
+    if isinstance(sent, dict):
+        return isinstance(read, dict) and all(
+            key in read and _shows(read[key], value) for key, value in sent.items())
+    return not (isinstance(sent, list) and any(isinstance(item, dict) for item in sent))
+
+
 def current_value(command: str, field: str, entry: dict):
     """The field's current value in the frame the write takes, or None when no
     read holds it."""
@@ -703,6 +736,8 @@ def current_value(command: str, field: str, entry: dict):
         if not isinstance(classes, list):
             return None
         return {class_label(c): copy.deepcopy(c) for c in classes if isinstance(c, dict)}
+    if (command, field) in _PICKED_PARTS:
+        return copy.deepcopy(picked_parts(command, field, details.get(field)))
     if command == "ModifyRoofs" and field == "levels":
         levels = details.get("levels")
         if not isinstance(levels, list):
@@ -731,11 +766,16 @@ def expected_read(command: str, field: str, sent, entry: dict):
     if command == "ModifyTexts" and field == "coordinate" and isinstance(sent, dict):
         # The z only picks the story; the read shows that story's level.
         return {axis: sent[axis] for axis in ("x", "y") if axis in sent}
-    return sent
+    parts = picked_parts(command, field, sent)
+    return sent if parts is None else parts
 
 
-def compared(command: str, field: str) -> bool:
-    """Whether a readback compares this field (False: geometry lists, no read)."""
+def compared(command: str, field: str, sent=None, entry: dict | None = None) -> bool:
+    """Whether a readback compares this field (False: geometry lists, no read, a part of
+    which the read does not show every key sent)."""
+    parts = picked_parts(command, field, sent)
+    if parts is not None:
+        return _shows(current_value(command, field, entry or {}), parts)
     return (field not in _LIST_FIELDS and (command, field) not in _NO_READ
             and (command, field) not in _POLYGON_FIELDS)
 
@@ -816,7 +856,7 @@ def side_effects(command: str, fields: dict, entry: dict,
                    f"{fields['classIndex']}")
     if command == "ModifyCurtainWallPanels" and fields.get("isHidden") is True:
         out.append("isHidden true deletes the panel from its curtain wall and leaves its cell "
-                   "empty; isHidden false is meant to bring it back")
+                   "empty; isHidden false brings it back")
     if command == CURTAIN_WALL_CLASSES:
         for name, word in CLASS_LISTS.items():
             if name in fields:
