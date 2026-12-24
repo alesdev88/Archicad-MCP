@@ -164,10 +164,9 @@ On Tapir 3.1.0 windows and doors also take the insets of their opening
 roofs `junctionOrder` and `edgeTrim`, angle dimensions `textContent` and `customText`,
 detail and worksheet markers `markerReference`, and a railing's segments their slant and
 skew angles and the top rail's `symbolId`. Some fields that Tapir's schema lists are
-refused with the reason: `linkToSettings` on beams, columns, curtain walls, meshes, roofs
-and stairs (give `story`; walls, slabs, morphs, objects and lamps still take it), and those Archicad never keeps,
-which would fail the element's whole change (a beam's `junctionSequence`, a wall's
-`connectionPriority`, a hatch's `areaTextContent`, `areaTextLayerId` and
+refused with the reason: `linkToSettings` on every type (give `story`), and those
+Archicad never keeps, which would fail the element's whole change (a beam's
+`junctionSequence`, a wall's `connectionPriority`, a hatch's `areaTextContent`, `areaTextLayerId` and
 `areaTextLeaderPoints`, a curtain wall's `boundaryFramePosition`, `junctionPlacement`
 and `accessoryType`).
 

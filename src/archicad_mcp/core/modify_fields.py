@@ -328,17 +328,17 @@ def command_for(element_type: str, typed: dict) -> str | None:
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
 _STORY_NOT_FLOOR = "give the story as 'story', not floorIndex"
-# Tapir 3.1.0 took linkToSettings on these commands too; walls, slabs, morphs, objects and
-# lamps took it before and stay accepted. Its homeStoryDifference counts from the story shown
-# at the moment, and newCreationMode is refused on an existing element.
+# linkToSettings: its homeStoryDifference counts from the story shown at the moment, and
+# newCreationMode only tells Archicad how to place a new element.
 _STORY_NOT_LINK = ("give the story as 'story', not linkToSettings: its homeStoryDifference "
                    "counts from the story Archicad shows at the moment")
 # Tapir 3.1.0 takes these, writes them every way the API has, finds them unchanged and fails
 # the element's whole change (its definitions say so, field by field).
 _NOT_KEPT = ("Archicad keeps no value written to this field through its API (Tapir's own "
              "definition says so), and Tapir then fails the element's whole change")
-_LINK_COMMANDS = ("ModifyBeams", "ModifyColumns", "ModifyCurtainWalls", "ModifyMeshes",
-                  "ModifyRoofs", "ModifyStairs")
+_LINK_COMMANDS = ("ModifyBeams", "ModifyColumns", "ModifyCurtainWalls", "ModifyLamps",
+                  "ModifyMeshes", "ModifyMorphs", "ModifyObjects", "ModifyRoofs",
+                  "ModifySlabs", "ModifyStairs", "ModifyWalls")
 _REFUSED: dict[tuple[str, str], str] = {
     ("ModifyObjects", "offset"): _DISCARDED,
     ("ModifyObjects", "useFixedAngle"): _DISCARDED,

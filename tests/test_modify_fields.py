@@ -356,12 +356,18 @@ def test_parts_of_railing_segments_are_gated_by_the_release_that_brought_each():
     assert refusal("ModifyRailings", "segments", {"segments": older}, {}, (3, 0, 0)) is None
 
 
-@pytest.mark.parametrize("command", ["ModifyBeams", "ModifyColumns", "ModifyCurtainWalls",
-                                     "ModifyMeshes", "ModifyRoofs", "ModifyStairs"])
-def test_the_home_story_link_is_refused_for_the_story(command):
+def test_the_home_story_link_is_refused_for_the_story_on_every_command_that_takes_it():
+    from archicad_mcp.core.modify_fields import MODIFY_COMMANDS, NO_COMMON_FIELDS
     link = {"linkToSettings": {"homeStoryDifference": 1}}
-    assert "linkToSettings" in allowed_fields(command)
-    assert "give the story as 'story'" in refusal(command, "linkToSettings", link, {}, (3, 1, 0))
+    taking = {c for c in MODIFY_COMMANDS if "linkToSettings" in allowed_fields(c)}
+    assert {"ModifyWalls", "ModifySlabs", "ModifyMorphs", "ModifyObjects", "ModifyLamps",
+            "ModifyBeams", "ModifyRoofs"} <= taking
+    for command in taking:
+        for tapir in ((3, 0, 0), (3, 1, 0)):
+            assert "give the story as 'story'" in refusal(command, "linkToSettings", link, {},
+                                                          tapir), command
+    # The way out the reason names must be open to them.
+    assert not taking & {TYPE_COMMANDS.get(t) for t in NO_COMMON_FIELDS}
 
 
 @pytest.mark.parametrize("command, field", [
