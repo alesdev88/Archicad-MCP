@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.alesdev88/archicad-mcp",
   "title": "Archicad",
-  "description": "Delivery-readiness QA and full official + Tapir API access for a running Archicad 29.",
+  "description": "Delivery-readiness QA and full official + Tapir API access for a running Archicad 26 to 30.",
   "version": "1.8.0",
   "repository": {
     "url": "https://github.com/alesdev88/Archicad-MCP",

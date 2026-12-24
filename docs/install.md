@@ -5,8 +5,10 @@ other routes, the Tapir installer in full, and the settings.
 
 ## Requirements
 
-- **Archicad 29**, running, with a project open. Archicad 30 works too. The
-  server talks to the live app over its JSON API.
+- **Archicad 26 to 30**, running, with a project open. The server talks to the
+  live app over its JSON API. Most live testing is on Archicad 29. A few features
+  need a certain version, such as MEP elements (28 or later); the tool says so
+  when the open Archicad cannot do it.
 - **Nothing else for the Claude Desktop extension.** The `.mcpb` carries its own
   Python and every dependency. The manual installs below need
   **[uv](https://docs.astral.sh/uv/)**, which fetches a suitable Python (3.12+).

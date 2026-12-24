@@ -1551,7 +1551,7 @@ def format_startup_banner(mode: str, rule_count: int,
         first, last = PORT_RANGE[0], PORT_RANGE[-1]
         lines.append(
             f"{_BANNER_PREFIX} no Archicad answering on ports {first}-{last}. "
-            "Start Archicad 29 and open a project. Tools connect on demand, so "
+            "Start Archicad and open a project. Tools connect on demand, so "
             "this server does not need restarting once it is up.")
     else:
         lines.extend(_instance_line(info, mode) for info in instances)

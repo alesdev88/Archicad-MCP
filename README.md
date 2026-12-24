@@ -1,7 +1,7 @@
 # Archicad MCP
 
-Connects Claude, ChatGPT or any MCP client to a running **Archicad 29** (30 works
-too) on macOS and Windows. You ask in plain language; the server does it through
+Connects Claude, ChatGPT or any MCP client to a running **Archicad 26 to 30** on
+macOS and Windows. You ask in plain language; the server does it through
 Archicad's JSON API and the
 [Tapir](https://github.com/ENZYME-APD/tapir-archicad-automation) add-on.
 

@@ -5,7 +5,7 @@ title: Archicad MCP docs
 # Archicad MCP
 
 Documentation for [Archicad MCP](https://github.com/alesdev88/Archicad-MCP), an
-MCP server for a running Archicad 29 or 30. Start with the
+MCP server for a running Archicad 26 to 30. Start with the
 [README](https://github.com/alesdev88/Archicad-MCP#readme); these are the
 reference documents it links to.
 
