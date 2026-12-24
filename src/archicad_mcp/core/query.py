@@ -44,6 +44,7 @@ from archicad_mcp.criteria import (
     Comparison,
     CriteriaError,
     CriteriaGroup,
+    MEP_TYPES,
     group_matches,
     needs_story,
     parse_groups,
@@ -66,12 +67,22 @@ from archicad_mcp.extract import (
     resolve_property_ids,
     selection_coverage_of,
 )
+from archicad_mcp.tapir_requirements import _key, installed_version
 
 # The operators that tell a cell's statuses apart. GetElementTable answers an
 # empty string both for an element with no value and for one the property is
 # not available for, so a property one of these tests keeps the property read.
 _STATUS_OPERATORS = frozenset({"is_user_undefined", "is_not_user_undefined",
                                "available", "not_available"})
+
+
+# The first Tapir whose GetDetailsOfElements names native MEP elements by their MEP type.
+MEP_TYPES_TAPIR = (3, 1, 0)
+
+
+def _version_before(conn: ArchicadConnection, wanted: tuple[int, int, int]) -> bool:
+    version = installed_version(conn) if conn.tapir_available() else None
+    return version is None or _key(version) < wanted
 
 
 def _starting_sets(conn: ArchicadConnection, groups: list[CriteriaGroup],
@@ -93,7 +104,7 @@ def _starting_sets(conn: ArchicadConnection, groups: list[CriteriaGroup],
                 found = get_element_ids_of_type(conn, t)
                 guids.extend(found)
                 types.update({g: t for g in found})
-            sets.append(guids)
+            sets.append(list(dict.fromkeys(guids)))
             continue
         if all_guids is None:
             all_guids = get_all_element_ids(conn)
@@ -119,6 +130,11 @@ def find_elements(conn: ArchicadConnection, groups: list[dict],
     sets, types = _starting_sets(conn, parsed, selection_only)
     candidates = list(dict.fromkeys(g for s in sets for g in s))
     notes: list[str] = []
+    mep = sorted({t for grp in parsed for t in grp.element_types} & MEP_TYPES)
+    if mep and _version_before(conn, MEP_TYPES_TAPIR):
+        notes.append(f"{', '.join(mep)}: Tapir names MEP elements by type from 3.1.0, and this "
+                     "Archicad has an older one, which types them all 'Unknown'; ask for "
+                     "'Unknown' instead, or update with install_tapir")
 
     # ---- cheap data: story and classifications ----
     floors: dict[str, int | None] = {}

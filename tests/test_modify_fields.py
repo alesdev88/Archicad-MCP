@@ -47,8 +47,9 @@ def test_every_type_maps_to_a_command_in_the_bundled_definitions():
     assert all(item_schema(c)["properties"] for c in TYPE_COMMANDS.values())
 
 
-def test_a_panel_takes_only_its_class():
-    assert allowed_fields("ModifyCurtainWallPanels") == {"classIndex"}
+def test_a_panel_takes_its_class_and_from_tapir_3_1_0_its_own_settings():
+    assert allowed_fields("ModifyCurtainWallPanels") == {
+        "classIndex", "centroid", "isHidden", "isDefaultSubElement", "className"}
     assert "panelId" not in item_schema("ModifyCurtainWallPanels").get("required", [])
 
 
@@ -309,11 +310,90 @@ def _schema_paths(schema, prefix=""):
     return found
 
 
+@pytest.mark.parametrize("command, field, value", [
+    ("ModifyAngleDimensions", "customText", "ANGLE <MEASUREDVALUE>"),
+    ("ModifyCurtainWallPanels", "isHidden", True),
+    ("ModifyCurtainWalls", "cutFillPen", {"overridden": False}),
+    ("ModifyCurtainWalls", "segmentDefaults", {"pen": 3}),
+    ("ModifyDetailMarkers", "markerReference", {"markerType": "Unlinked"}),
+    ("ModifyDoors", "jambDepthLeft", 0.05),
+    ("ModifyRoofs", "junctionOrder", 5200),
+    ("ModifyWindows", "wallCutUsing", True),
+])
+def test_fields_new_in_tapir_3_1_0_are_refused_on_an_older_one(command, field, value):
+    reason = refusal(command, field, {field: value}, {}, (3, 0, 0))
+    assert "3.1.0" in reason and "3.0.0" in reason
+    assert refusal(command, field, {field: value}, {}, (3, 1, 0)) is None
+
+
+def test_parts_of_railing_segments_are_gated_by_the_release_that_brought_each():
+    new = [{"slantAngle": 0.1, "toprail": {"symbolId": "x"}}]
+    reason = refusal("ModifyRailings", "segments", {"segments": new}, {}, (3, 0, 0))
+    assert "segments.[].slantAngle, segments.[].toprail.symbolId from Tapir 3.1.0" in reason
+    assert refusal("ModifyRailings", "segments", {"segments": new}, {}, (3, 1, 0)) is None
+    older = [{"handrailModel": {"symbolId": "x"}}]
+    assert "3.0.0" in refusal("ModifyRailings", "segments", {"segments": older}, {}, (2, 2, 0))
+    assert refusal("ModifyRailings", "segments", {"segments": older}, {}, (3, 0, 0)) is None
+
+
+@pytest.mark.parametrize("command", ["ModifyBeams", "ModifyColumns", "ModifyCurtainWalls",
+                                     "ModifyMeshes", "ModifyRoofs", "ModifyStairs"])
+def test_the_home_story_link_is_refused_for_the_story(command):
+    link = {"linkToSettings": {"homeStoryDifference": 1}}
+    assert "linkToSettings" in allowed_fields(command)
+    assert "give the story as 'story'" in refusal(command, "linkToSettings", link, {}, (3, 1, 0))
+
+
+@pytest.mark.parametrize("command, field", [
+    ("ModifyBeams", "junctionSequence"), ("ModifyWalls", "connectionPriority"),
+    ("ModifyHatches", "areaTextContent"), ("ModifyHatches", "areaTextLayerId"),
+    ("ModifyHatches", "areaTextLeaderPoints"), ("ModifyCurtainWalls", "boundaryFramePosition"),
+    ("ModifyCurtainWalls", "junctionPlacement"), ("ModifyCurtainWalls", "accessoryType"),
+])
+def test_fields_archicad_never_keeps_are_refused_before_they_fail_the_element(command, field):
+    assert field in allowed_fields(command)
+    assert "Archicad keeps no value" in refusal(command, field, {field: 1}, {}, (3, 1, 0))
+
+
+@pytest.mark.parametrize("command, own, other", [
+    ("ModifyCurtainWallPanels", {"isHidden": False}, {"classIndex": 2}),
+    ("ModifyCurtainWalls", {"segmentDefaults": {"pen": 3}}, {"height": 3.2}),
+    ("ModifyCurtainWalls", {"segment": {}}, {"cornerFrameClass": {"className": "A"}}),
+])
+def test_fields_with_a_change_of_their_own_refuse_the_others_beside_them(command, own, other):
+    both = {**own, **other}
+    entry = {"details": {"classIndex": 1}}
+    for field in both:
+        assert "send them in two calls" in refusal(command, field, both, entry, (3, 1, 0))
+    for one in (own, other):
+        # Story, layer and ID go out with another command, so they may stay.
+        fields = {**one, "layer": "A", "id": "CW-7"}
+        assert refusal(command, next(iter(one)), fields, entry, (3, 1, 0)) is None
+
+
+def test_fields_of_one_own_change_may_go_together():
+    fields = {"segmentDefaults": {"pen": 3}, "cornerFrameClass": {"className": "A"}}
+    for field in fields:
+        assert refusal("ModifyCurtainWalls", field, fields, CW, (3, 1, 0)) is None
+
+
+def test_hiding_a_panel_says_that_it_deletes_it():
+    [warning] = side_effects("ModifyCurtainWallPanels", {"isHidden": True}, {"details": {}})
+    assert "deletes the panel" in warning
+    assert side_effects("ModifyCurtainWallPanels", {"isHidden": False}, {"details": {}}) == []
+
+
 def test_every_gated_field_and_part_is_in_the_bundled_definitions():
-    from archicad_mcp.core.modify_fields import FIELD_SINCE, SUBFIELD_SINCE, item_schema
+    from archicad_mcp.core.modify_fields import (
+        FIELD_SINCE,
+        SUBFIELD_SINCE,
+        SUBFIELD_SINCE_3_1,
+        item_schema,
+    )
     for (command, field) in FIELD_SINCE:
         assert field in _schema_paths(item_schema(command)), (command, field)
-    for (command, field), (parts, _) in SUBFIELD_SINCE.items():
+    for (command, field), (parts, _) in [*SUBFIELD_SINCE.items(),
+                                         *SUBFIELD_SINCE_3_1.items()]:
         paths = _schema_paths(item_schema(command))
         for part in parts:
             dotted = f"{field}.{part}".replace(".[]", "[]").replace("[]", ".[]")

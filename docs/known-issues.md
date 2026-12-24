@@ -952,6 +952,46 @@ from Tapir 2.0.1; they are gated.
 
 Not run: a stop of a long read, Archicad 30, an older Tapir against the new gates.
 
+## Tapir 3.1.0: the sync, 23.12.2026
+
+The definitions synced from the 3.1.0 tag (released 21.12.2026). 848 stock Tapir commands, two
+of them new (`GetRenovationStatusOfElements`, `SetRenovationStatusOfElements`), none removed; no
+input field removed; 32 commands take new inputs. The gateway reaches 922 (402 reads, 520
+writes). Both new commands are labelled 3.1.0 and absent from 3.0.0, so no label needs
+correcting. `install_tapir` pins 3.1.0. What matters here:
+
+- **MEP elements have a type:** `GetDetailsOfElements` typed a native MEP element `Unknown`;
+  from 3.1.0 (Archicad 28 and later) it gives the MEP type (`RoutingElement`, `RigidSegment`,
+  `Terminal`, ...). `find_elements` with `Unknown`, and rules scoped to it, would have found
+  none without a word. `Unknown` now also means the MEP types, and `find_elements` takes the
+  MEP types by name; on an older Tapir it answers such a name with a note to ask for `Unknown`.
+  `GetElementsByType` and the value summary know none of them, so both are left out for them.
+- **A location Archicad cannot read is an error:** `GetGeoLocation` answered zeros before,
+  which `get_project_info` counted as present. It now answers `geolocation_present: null` with
+  `geolocation_error`, and the rest of the project info stays.
+- **What Tapir says of one field:** the definitions put it beside a `$ref` (2039 places), and
+  the registry kept only the shared type's text. 3.1.0 puts its warnings there ("Archicad does
+  not keep it", "Written in a change of their own"), so `describe_api_command` now shows them.
+- **`modify_elements`:** the new fields are gated on 3.1.0 (`FIELD_SINCE`, `SUBFIELD_SINCE_3_1`).
+  Refused with the reason: `linkToSettings` (its `homeStoryDifference` counts from the story
+  shown at the moment; `story` says it exactly), eight fields whose definitions say Archicad
+  keeps no value (one of them fails the element's whole change), and fields Tapir writes in a
+  change of their own when others stand beside them (a panel's `isHidden` with `classIndex`, a
+  curtain wall's `segmentDefaults` with `height`). `isHidden: true` warns that it deletes the
+  panel.
+- **Picked up from the schemas, no code:** `create_elements` takes an angle dimension's text,
+  custom text per witness point of a dimension, and a stair's home story link.
+- **Checked in Tapir's source, no change needed:** `RunParameterScriptOfElements` now fails an
+  element without a library part, and `set_element_data` runs it only on placed parts. The
+  eleven reads a person can stop are the same ones. On macOS, Esc or a click in another
+  application no longer stops a command.
+
+**Not run: any live check.** On 23.12.2026 the open Archicad 29 had Tapir 3.0.0 loaded and a real
+project in it. Everything above comes from the definitions and Tapir's source at the two tags,
+and from the offline tests. To check on MCP-Test with 3.1.0 loaded: a panel hidden and brought
+back, door insets, a roof's `junctionOrder`, an angle dimension's `customText`, a curtain
+wall's `segmentDefaults`, and an MEP element found as `Unknown` and by its type.
+
 ## Teamwork reservation: what Tapir reports and what is derived
 
 Tapir 1.5.9's `ReserveElements` (present since 1.1.4, wrapping

@@ -8,6 +8,7 @@ from typing import Iterable
 from multiconn_archicad.errors import APIErrorBase, TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
+from archicad_mcp.criteria import MEP_TYPES, UNTYPED, type_in
 from archicad_mcp.rules.types import LAYER_KEY, ElementInfo, ModelSnapshot, ValueRead, ZoneInfo
 from archicad_mcp.tapir_requirements import _key, installed_version
 
@@ -50,11 +51,6 @@ MAX_PROPERTY_FETCH_ELEMENTS = _int_env("ARCHICAD_MCP_MAX_PROPERTY_ELEMENTS", 500
 # GetAllElements reported), and a single request that wide is the same shape of
 # call that has crashed the API bridge on property reads.
 TYPE_FETCH_CHUNK = 2000
-
-# The type of an element that exists but that neither the official API nor
-# Tapir can name. Tapir's own word for it: GetDetailsOfElements types a native
-# MEP route "Unknown".
-UNTYPED = "Unknown"
 
 # The types, in Tapir's element type enum, of the parts that make up another
 # element: a beam's or column's segments, a curtain wall's segments, frames,
@@ -223,14 +219,15 @@ def get_element_ids_of_type(conn: ArchicadConnection, element_type: str) -> list
     every element and reading its type back (16k+ reads to answer "how many
     walls"). Without Tapir there is no such command, so the client-side filter
     remains -- over model elements only. Tapir also refuses to filter by
-    UNTYPED (live: "Invalid elementType 'Unknown'"), so that one is matched
-    against the types read back, over the whole plan.
+    UNTYPED (live: "Invalid elementType 'Unknown'") and its schema has none of
+    the MEP_TYPES, so those are matched against the types read back, over the
+    whole plan.
     """
-    if conn.tapir_available() and element_type != UNTYPED:
+    if conn.tapir_available() and element_type != UNTYPED and element_type not in MEP_TYPES:
         return _guids_of(conn.tapir("GetElementsByType", {"elementType": element_type}))
     guids = get_all_element_ids(conn)
     types = _fetch_types(conn, guids) if guids else {}
-    return [g for g in guids if types.get(g) == element_type]
+    return [g for g in guids if type_in(types.get(g), (element_type,))]
 
 
 def owned_objects(conn: ArchicadConnection, object_guids: list[str]) -> set[str]:
@@ -291,7 +288,7 @@ def _fetch_types(conn, guids: list[str]) -> dict[str, str]:
 
 def _fetch_tapir_types(conn, guids: list[str]) -> dict[str, str]:
     """Tapir's type for elements the official API cannot type, UNTYPED where
-    Tapir has none (a native MEP element, or no usable Tapir)."""
+    Tapir has none (a native MEP element before Tapir 3.1.0, or no usable Tapir)."""
     out = {g: UNTYPED for g in guids}
     if not guids or not conn.tapir_command_available("GetDetailsOfElements"):
         return out
@@ -890,7 +887,7 @@ def build_snapshot(conn: ArchicadConnection, needs: frozenset[str],
     if element_types is None:
         guids = all_guids
     else:
-        guids = [g for g in all_guids if types.get(g) in element_types]
+        guids = [g for g in all_guids if type_in(types.get(g), element_types)]
 
     if "elements" in needs and guids:
         prop_names = set(property_names)

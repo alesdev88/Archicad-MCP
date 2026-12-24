@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from multiconn_archicad.errors import APIErrorBase
+from multiconn_archicad.errors import APIErrorBase, TapirCommandError
 
 from archicad_mcp.connection import ArchicadConnection, ArchicadUnavailableError
 
@@ -97,6 +97,13 @@ def get_project_info(conn: ArchicadConnection) -> dict:
     out["project"] = {key: _scrub(value) for key, value in conn.tapir("GetProjectInfo").items()}
     out["stories"] = conn.tapir("GetStories").get("stories", [])
     out["hotlinks"] = conn.tapir("GetHotlinks").get("hotlinks", [])
-    geo = conn.tapir("GetGeoLocation")
+    try:
+        geo = conn.tapir("GetGeoLocation")
+    except TapirCommandError as exc:
+        # From Tapir 3.1.0 a location Archicad cannot read is an error; before, it answered
+        # zeros, which counted as present here.
+        out["geolocation_present"] = None
+        out["geolocation_error"] = str(exc)
+        return out
     out["geolocation_present"] = bool(geo.get("projectLocation"))
     return out

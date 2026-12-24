@@ -30,6 +30,16 @@ def test_tapir_commands_have_resolved_schemas():
     assert "$ref" not in sample, "all $ref pointers must be resolved"
 
 
+def test_what_tapir_says_beside_a_ref_wins_over_the_shared_description():
+    # Tapir 3.1.0 warns there about single fields; the shared definition only says what
+    # the type is.
+    item = build_registry()["ModifyCurtainWalls"].input_schema["properties"][
+        "curtainWallsWithDetails"]["items"]["properties"]
+    assert "Archicad does not keep it" in item["junctionPlacement"]["description"]
+    assert item["junctionPlacement"]["enum"] == ["AllGridPoints", "Manual"]
+    assert "Written in a change of their own" in item["segmentDefaults"]["description"]
+
+
 def test_an_exclusive_bound_is_exclusive_of_its_own_limit():
     # Tapir 2.0.2 writes exclusive bounds the draft-4 way, "minimum": 0 with
     # "exclusiveMinimum": true. A current validator reads that true as the number

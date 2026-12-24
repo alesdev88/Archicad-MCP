@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from archicad_mcp.criteria import OPERATORS
+from archicad_mcp.criteria import MEP_TYPES, OPERATORS
 from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json
 
 _DEFINITIONS = DEFINITIONS_DIR / "common_schema_definitions.js"
@@ -30,7 +30,9 @@ def element_type_names() -> tuple[str, ...]:
     return ("all", *names)
 
 
-ElementTypeName = Literal[element_type_names()]  # type: ignore[valid-type]
+# The MEP types are kept out of element_type_names(): GetElementsByType and
+# GetFavoritesByType refuse them, and find_elements matches them itself.
+ElementTypeName = Literal[(*element_type_names(), *sorted(MEP_TYPES))]  # type: ignore[valid-type]
 Operator = Literal[tuple(sorted(OPERATORS))]  # type: ignore[valid-type]
 Value = str | int | float | bool | list[str] | list[int] | list[float]
 
@@ -66,8 +68,11 @@ class GroupSpec(BaseModel):
     element_types: list[ElementTypeName] | None = Field(default=None, description=(
         "Archicad element type names to restrict this group to. Omit for every "
         "type; 'all' says so explicitly. 'Unknown' is an element that exists "
-        "but has no type in either API, such as a native MEP route, segment or "
-        "node; it is matched over the whole plan, so it is slower."))
+        "but has no type in the official API or Tapir's own list: a native MEP "
+        "route, segment or node. Tapir 3.1.0 names those by MEP type "
+        "(RoutingElement, RigidSegment, Terminal, ...), which can be asked for "
+        "too; an older Tapir finds them as 'Unknown' only. Both are matched "
+        "over the whole plan, so they are slower."))
     element_types_operator: Literal["is", "is_not"] = Field(default="is", description=(
         "'is' keeps the listed types, 'is_not' keeps every other type."))
     logical_operator: Literal["and", "or"] = Field(default="and", description=(

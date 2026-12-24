@@ -162,6 +162,48 @@ async def test_query_by_unknown_type_filters_in_the_server(core):
     assert payload["guids"] == [MEP_ROUTE]
 
 
+def _mep_core(version):
+    """Tapir 3.1.0 names a native MEP element by its MEP type (its source, not tried live)."""
+    core = make_core()
+    core.tapir_responses["GetAddOnVersion"] = {"version": version}
+    if version == "3.1.0":
+        def details(p):
+            answer = tapir_details(p)
+            for item in answer["detailsOfElements"]:
+                if item.get("type") == "Unknown":
+                    item["type"] = "RoutingElement"
+            return answer
+        core.tapir_responses["GetDetailsOfElements"] = details
+    return core
+
+
+@pytest.mark.parametrize("asked", ["Unknown", "RoutingElement"])
+async def test_query_finds_a_mep_element_tapir_3_1_0_names(monkeypatch, asked):
+    _install(monkeypatch, _mep_core("3.1.0"))
+    payload = await call("find_elements", {"groups": [{"element_types": [asked]}]})
+    assert payload["guids"] == [MEP_ROUTE]
+    assert "notes" not in payload
+    payload = await call("find_elements", {"groups": [{"element_types": ["Unknown"],
+                                                       "element_types_operator": "is_not"}]})
+    assert MEP_ROUTE not in payload["guids"]
+
+
+async def test_query_by_mep_type_on_an_older_tapir_says_to_ask_for_unknown(monkeypatch):
+    _install(monkeypatch, _mep_core("3.0.0"))
+    payload = await call("find_elements", {"groups": [{"element_types": ["RoutingElement"]}]})
+    assert payload["count"] == 0
+    [note] = payload["notes"]
+    assert "3.1.0" in note and "'Unknown'" in note
+
+
+def test_the_mep_types_are_those_of_the_bundled_definitions():
+    from archicad_mcp.criteria import MEP_TYPES
+    from archicad_mcp.gateway.registry import DEFINITIONS_DIR, _load_js_json
+    schemas = _load_js_json(DEFINITIONS_DIR / "common_schema_definitions.js", "gSchemaDefinitions")
+    assert MEP_TYPES == set(schemas["MEPElementType"]["enum"])
+    assert not MEP_TYPES & set(schemas["ElementType"]["enum"])
+
+
 async def test_query_selection_sees_a_selected_marker(monkeypatch):
     _install(monkeypatch, make_core(selected=("ie-1",)))
     payload = await call("find_elements", {"groups": [{"element_types": ["all"]}],
