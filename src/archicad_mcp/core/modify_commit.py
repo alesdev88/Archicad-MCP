@@ -588,6 +588,26 @@ def _rollback_note(rollback: dict, read: bool, changed: bool) -> str:
             "other elements. Fix or leave out the failed elements and send again.")
 
 
+def _added_classes(run: _Run, after: dict[str, dict] | None) -> list[dict]:
+    """The panel classes each curtain wall got, with the classIndex a panel or a cell takes to
+    use them: as the read after the commit shows them, also when the answer was lost, or as
+    Tapir answered when that read failed."""
+    if after is None:
+        return [{"guid": guid, "classes": classes}
+                for guid, classes in run.added_classes.items() if run.rollback is None]
+    out = []
+    for guid, p in run.sent.items():
+        names = p.expected.get(mf.ADDED_CLASSES)
+        if not names:
+            continue
+        read = mf.current_value(p.command, mf.ADDED_CLASSES, after.get(guid, {})) or {}
+        classes = [{"classIndex": read[name].get("classIndex"), "className": name}
+                   for name in names if name in read]
+        if classes:
+            out.append({"guid": guid, "classes": classes})
+    return out
+
+
 def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) -> dict:
     """Send the plan and read it back. With `one_undo_step` the commands go as one
     ExecuteCommands call; undo_step_check must have passed the plan."""
@@ -621,10 +641,6 @@ def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) ->
     if run.replaced:
         # Never capped: the caller needs every new GUID to address the picture again.
         result["replaced"] = [{"guid": old, "new_guid": new} for old, new in run.replaced.items()]
-    if run.added_classes:
-        # The classIndex a panel or a cell takes to use the new class.
-        result["added_panel_classes"] = [{"guid": guid, "classes": classes}
-                                         for guid, classes in run.added_classes.items()]
     levels = {s["index"]: float(s["level"]) for s in plan.stories}
     try:
         after = (_read_details(conn, [run.read_guid(g) for g in run.sent])
@@ -641,6 +657,9 @@ def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) ->
         if rest:
             result["unconfirmed"]["not_shown"] = rest
         after = mates_after = None
+    added = _added_classes(run, after)
+    if added:
+        result["added_panel_classes"] = added
     unset, leaves_written = _write_leaves(run, plan)
 
     verdict = _Verdict()

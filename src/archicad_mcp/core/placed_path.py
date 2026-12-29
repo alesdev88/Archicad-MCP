@@ -19,6 +19,7 @@ from multiconn_archicad.errors import ArchicadAPIError
 from archicad_mcp.connection import ArchicadUnavailableError
 from archicad_mcp.core import swept_path as sp
 from archicad_mcp.core.element_values import RADIANS_TAPIR
+from archicad_mcp.core.modify_fields import MORPH_AXES_FIXED_IN
 
 # From Tapir 1.7.2 (#558) SetGDLParametersOfElements writes an array item by item through
 # ACAPI_LibraryPart_ChangeAParameter: it refuses a list of another size, runs the part's
@@ -67,7 +68,9 @@ def path_from_element(conn, guid: str, tol: float, part: str):
     entry = details(conn, guid)
     kind, d, floor = entry["type"], entry.get("details", {}), entry.get("floorIndex")
     if kind == "Morph":
-        return _morph_path(d, tol), floor, False
+        version = tapir_version(conn)
+        turned = version is None or version < MORPH_AXES_FIXED_IN
+        return _morph_path(d, tol, axes_are_rows=turned), floor, False
     if kind == "PolyLine":
         return _polyline_path(d, part), floor, True
     if kind == "Line":
@@ -81,7 +84,9 @@ def path_from_element(conn, guid: str, tol: float, part: str):
         "or Arc (Splines are not supported: their curve shape is not readable).")
 
 
-def _morph_path(d: dict, tol: float) -> sp.SweptPath:
+def _morph_path(d: dict, tol: float, axes_are_rows: bool = False) -> sp.SweptPath:
+    """The path of a morph line. `axes_are_rows`: Tapir before 3.2.0 gives the rows of the
+    morph's rotation as xAxis, yAxis and zAxis, not the directions of its axes."""
     body = d.get("body") or {}
     if body.get("polygons"):
         raise PlacedPathError("This morph has faces. Draw the guide as a morph line (edges only).")
@@ -90,6 +95,8 @@ def _morph_path(d: dict, tol: float) -> sp.SweptPath:
     ax = d.get("xAxis") or {"x": 1, "y": 0, "z": 0}
     ay = d.get("yAxis") or {"x": 0, "y": 1, "z": 0}
     az = d.get("zAxis") or {"x": 0, "y": 0, "z": 1}
+    if axes_are_rows:
+        ax, ay, az = ({"x": ax[k], "y": ay[k], "z": az[k]} for k in ("x", "y", "z"))
     verts = body["vertices"]
     pts = []
     for i in order:

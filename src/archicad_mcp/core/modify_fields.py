@@ -44,9 +44,10 @@ The ones a caller cannot see from the schemas:
   (4 and up) and the panel classes (1 and up) GetDetailsOfElements lists for the curtain
   wall, picked by classIndex or className; Tapir reads the change back itself and
   answers failure when Archicad did not keep it (its bundled definition says so).
-  From 3.2.0 a panel class takes a library part (read back as hasLibraryPart with the
-  part's document name, whichever name was given), and addPanelClasses adds classes, each
-  a copy of an existing one, numbered after them.
+  From 3.2.0 a panel class takes a library part (read back by its index and its document
+  name, whichever name was given), and addPanelClasses adds classes, each a copy of an
+  existing one, numbered after them. Tapir checks every item before it writes any, so one
+  bad item fails the curtain wall's whole class change (ApplyCurtainWallPanelClassFields).
 * Archicad 29 keeps no `offset` or `useFixedAngle` written to an object or a lamp (live on
   MCP-Test, 29.12.2026: six objects of six, one lamp). Up to Tapir 3.1.0 such a change answers
   success; from 3.2.0 Tapir reads it back and fails the item after its other fields landed
@@ -249,10 +250,12 @@ SUBFIELD_SINCE_3_1: dict[tuple[str, str], tuple[tuple[str, ...], tuple[int, int,
 # before it may register the command with another schema, so the version is checked as
 # well as the registration.
 COMMAND_SINCE: dict[str, tuple[int, int, int]] = {"ModifyCurtainWallClasses": (2, 2, 0)}
-# Values a field took only from a later Tapir than the field: an older one's enum
+# Values a field took only from a later Tapir than the field: an older one's schema
 # refuses them, and with them the element's whole change.
-VALUE_SINCE: dict[tuple[str, str, str], tuple[int, int, int]] = {
+VALUE_SINCE: dict[tuple[str, str, str | float], tuple[int, int, int]] = {
     ("ModifyWalls", "geometryType", "Polygonal"): (2, 2, 0),
+    # What a curtain wall made with the tool defaults reads (#4129).
+    ("ModifyCurtainWalls", "nominalWidth", 0): (3, 2, 0),
 }
 # End cuts Archicad does not keep unless the element is slanted. Live 07.12.2026 (AC 29,
 # Tapir 2.2.0, MCP-Test): it made the cut the other plane, the custom cut the element had
@@ -566,12 +569,24 @@ def class_read(item: dict) -> dict:
     return out
 
 
-def class_expected(given: dict) -> dict:
-    """What a class should read once `given` has landed. A library part reads back by its
-    document name, whichever name was given, and Tapir fails the change when Archicad kept
-    another part, so here it only has to be a library part panel."""
-    out = {k: v for k, v in given.items() if k not in ("libraryPartName", "libraryPartIndex")}
-    return out if len(out) == len(given) else {**out, "panelType": "LibraryPart"}
+# The longest name Tapir gives a new panel class.
+CLASS_NAME_MAX = 254
+
+
+def class_refusal(item: dict) -> str | None:
+    """Why Tapir would refuse a panel class item, as far as the item itself says, or None.
+    It would fail the curtain wall's whole class change over it."""
+    name = item.get("libraryPartName")
+    part = name is not None or "libraryPartIndex" in item
+    if name is not None and "libraryPartIndex" in item:
+        return "give libraryPartName or libraryPartIndex, not both"
+    if part and item.get("panelType") == "Generic":
+        return "a Generic panel class takes no library part"
+    if name is not None and not name.strip():
+        return "libraryPartName is empty"
+    if len(item.get("newClassName", "")) > CLASS_NAME_MAX:
+        return f"newClassName takes at most {CLASS_NAME_MAX} characters"
+    return None
 
 
 def wire_item(command: str, item: dict) -> dict:
@@ -649,7 +664,8 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
             return (f"{command} takes {', '.join(f'{field}.{p}' for p in newer)} from Tapir "
                     f"{'.'.join(map(str, since))}, and this Archicad has "
                     f"{'.'.join(map(str, tapir))}; install_tapir updates it")
-    since = VALUE_SINCE.get((command, field, value)) if isinstance(value, str) else None
+    since = (VALUE_SINCE.get((command, field, value))
+             if isinstance(value, str) or _number(value) else None)
     if since is not None and tapir < since:
         return (f"{command} takes {field} {value} from Tapir {'.'.join(map(str, since))}, "
                 f"and this Archicad has {'.'.join(map(str, tapir))}; install_tapir updates it")
@@ -914,6 +930,11 @@ def side_effects(command: str, fields: dict, entry: dict,
                 out.append(f"every {word} of a changed {word} class in this curtain wall takes "
                            f"the new values; a {word} customized apart from its class keeps "
                            "its own")
+        # Live 29.12.2026 (AC 29, Tapir 3.2.0); Tapir's definition says it of Archicad 30.
+        if any(isinstance(item, dict) and item.get("panelType") == "Generic"
+               for name in ("panelClasses", ADDED_CLASSES) for item in fields.get(name) or []):
+            out.append("Archicad 29 and 30 keep no Generic panel class: the curtain wall's "
+                       "whole class change then fails and it is put back as it was")
     if command == "ModifyHatches":
         for pen, colour, side in _HATCH_PEN_COLOURS:
             rgb = details.get(colour)

@@ -165,3 +165,19 @@ def test_surface_index_takes_an_index_digits_or_a_name():
     for bad in (True, 1.5, None):
         with pytest.raises(pp.PlacedPathError, match="paint_surface"):
             pp.surface_index(conn, bad)
+
+
+@pytest.mark.parametrize("version", ["3.1.0", "3.2.0"])
+def test_a_turned_guide_morph_reads_the_same_on_every_tapir(version):
+    # A 5 m line along the morph's own x axis, turned by +30 degrees about Z. Before 3.2.0
+    # GetDetailsOfElements gives the rows of the rotation, from 3.2.0 the morph's axes.
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    side = s if version == "3.2.0" else -s
+    morph = {"type": "Morph", "floorIndex": 0, "details": {
+        "origin": {"x": 1, "y": 2, "z": 0}, "xAxis": {"x": c, "y": side, "z": 0},
+        "yAxis": {"x": -side, "y": c, "z": 0}, "zAxis": {"x": 0, "y": 0, "z": 1},
+        "body": {"vertices": [{"x": 0, "y": 0, "z": 0}, {"x": 5, "y": 0, "z": 0}],
+                 "polygons": [], "wireEdges": [{"vertexIds": [0, 1]}]}}}
+    conn = _conn({"GetDetailsOfElements": _details(morph), "GetAddOnVersion": {"version": version}})
+    path, _, flat = pp.path_from_element(conn, "m-1", 0.002, "Swept Beam")
+    assert path.nodes[-1] == pytest.approx((1 + 5 * c, 2 + 5 * s, 0)) and flat is False

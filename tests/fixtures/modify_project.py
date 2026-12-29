@@ -78,6 +78,10 @@ class ModifyProject:
         # ModifyCurtainWallClasses: (GUID, list, classIndex) of the classes whose change
         # Archicad answers success for and does not keep.
         self.unkept_classes: set[tuple[str, str, int]] = set()
+        # The loaded library parts: index -> (document name, file name).
+        self.library: dict[int, tuple[str, str]] = {
+            11: ("Built-in CW Panel", "Built-in CW Panel.gsm"),
+            12: ("Curtain Wall Panel - Door", "CW Panel Door 29.gsm")}
         # Elements FilterElements IsEditable passes but the details read does not
         # find: floor-plan labels seen from a Layout (28.09.2026). Seen from the
         # floor plan, layout Drawings and section-only Objects are found by the
@@ -234,6 +238,7 @@ class ModifyProject:
             "GetElementsOfGroups": self.elements_of_groups,
             "GetSuspendGroupsMode": lambda p: {"suspendGroups": self.suspend},
             "GetHierarchicalElementOwners": self.hierarchical_owners,
+            "GetAvailableLibraryParts": self.library_parts,
         }
 
     def connect(self) -> ArchicadConnection:
@@ -376,7 +381,9 @@ class ModifyProject:
         picks a class of the curtain wall by classIndex or className, and only the given
         fields change (a frameContour key by key). From 3.2.0 a panel class takes a panel
         type and a library part, read back as hasLibraryPart and the part's document name,
-        and addPanelClasses adds copies numbered after the existing classes."""
+        and addPanelClasses adds copies numbered after the existing classes. Every item is
+        checked before any is written (ApplyCurtainWallPanelClassFields), so one that is
+        refused fails the curtain wall's whole change."""
         self._raise_if("ModifyCurtainWallClasses")
         results = []
         for item in p["curtainWallsWithClasses"]:
@@ -384,6 +391,11 @@ class ModifyProject:
             if ("ModifyCurtainWallClasses", guid) in self.fail:
                 results.append({"success": False,
                                 "error": self.fail[("ModifyCurtainWallClasses", guid)]})
+                continue
+            refused = next((r for name in ("panelClasses", "addPanelClasses")
+                            for r in map(self._class_refusal, item.get(name, [])) if r), None)
+            if refused is not None:
+                results.append({"success": False, "error": {"code": 3, "message": refused}})
                 continue
             details = self.elements[guid]["details"]
             for name in ("frameClasses", "panelClasses"):
@@ -412,15 +424,45 @@ class ModifyProject:
                 details["panelClasses"].append(made)
                 added.append({"classIndex": index, "className": made["className"]})
             results.append({"success": True, **({"addedPanelClasses": added} if added else {})})
+        self._raise_if("ModifyCurtainWallClasses", after=True)
         return {"executionResults": results}
 
-    @staticmethod
-    def _set_class_field(kept: dict, key: str, value) -> None:
+    def library_parts(self, p):
+        self._raise_if("GetAvailableLibraryParts")
+        return {"skippedCount": 0, "libraryParts": [
+            {"index": n, "documentName": document, "fileName": file, "typeId": "Object",
+             "guid": f"lib-{n}"} for n, (document, file) in self.library.items()]}
+
+    def _library_index(self, name: str) -> int | None:
+        """FindLibPartIndexByFileOrDocumentName: the exact file or document name, with or
+        without .gsm."""
+        wanted = {name, name if name.endswith(".gsm") else f"{name}.gsm"}
+        return next((n for n, names in sorted(self.library.items()) if wanted & set(names)), None)
+
+    def _class_refusal(self, item: dict) -> str | None:
+        name, index = item.get("libraryPartName"), item.get("libraryPartIndex")
+        if name is not None and index is not None:
+            return "give libraryPartName or libraryPartIndex, not both."
+        if item.get("panelType") == "Generic" and (name is not None or index is not None):
+            return "a Generic panel class takes no library part."
+        if name is not None and self._library_index(name) is None:
+            return f"no loaded library part is named '{name}'."
+        if index is not None and index not in self.library:
+            return f"libraryPartIndex {index} is not a loaded library part."
+        if len(item.get("newClassName", "")) >= 255:
+            return "newClassName is longer than 254 characters."
+        return None
+
+    def _set_class_field(self, kept: dict, key: str, value) -> None:
         if key == "panelType":
             kept["hasLibraryPart"] = value == "LibraryPart"
+            if value == "Generic":
+                kept.pop("libraryPartIndex", None)
+                kept.pop("libraryPartName", None)
         elif key in ("libraryPartName", "libraryPartIndex"):
-            kept["hasLibraryPart"] = True
-            kept[key] = value.removesuffix(".gsm") if isinstance(value, str) else value
+            index = self._library_index(value) if key == "libraryPartName" else value
+            kept.update(hasLibraryPart=True, libraryPartIndex=index,
+                        libraryPartName=self.library[index][0])
         else:
             kept[key] = copy.deepcopy(value)
 

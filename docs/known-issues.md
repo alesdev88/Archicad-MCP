@@ -1036,14 +1036,19 @@ What matters here:
   library part, and new ones can be added. `modify_elements` takes `libraryPartName`,
   `libraryPartIndex` and `panelType` in `panelClasses`, and `addPanelClasses`, all gated on 3.2.0,
   and returns the numbers of the new classes under `added_panel_classes`. A library part reads
-  back by its document name whichever name was sent, so the read only asks for a library part
-  panel; Tapir compares the part itself.
+  back by its document name whichever name was sent, so its name is looked up in the loaded
+  library first, as Tapir looks it up; a name that is not loaded is refused in the dry run. Tapir
+  fails a curtain wall's whole class change over one bad item, so what it would refuse (a Generic
+  class with a library part, a name with an index) is refused there too.
 - **Morphs turn the right way:** up to 3.1.0 `xAxis`, `yAxis` and `zAxis` were taken, and read
   back, as the rows of the rotation, which turned the morph the opposite way. A script that sent
   the inverse rotation to make up for it must now send the real one. `create_elements` and
-  `modify_elements` warn on an older Tapir.
-- **`offset` and `useFixedAngle` of objects and lamps stay refused:** 3.2.0's definitions no longer
-  say that Archicad discards them, but it does (live, below), and Tapir now fails the item after its
+  `modify_elements` warn on an older Tapir. `create_swept_beam`, `create_road_marking` and
+  `create_road_arrow` read a turned guide morph mirrored up to v1.8.0; they now read it right on
+  every Tapir.
+- **`offset` and `useFixedAngle` of objects and lamps stay refused in `modify_elements`:** 3.2.0's
+  definitions of `ModifyObjects` and `ModifyLamps` no longer say that Archicad discards them, but
+  it does (live, below), and Tapir now fails the item after its
   other fields landed.
 - **Wall ends:** a new `create_elements` type. Archicad keeps a wall end as a Window element, so
   searches, rules and counts of windows include wall ends, drawn by hand or not. Only

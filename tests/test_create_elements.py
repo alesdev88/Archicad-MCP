@@ -463,17 +463,18 @@ AXES = {"xAxis": {"x": 0, "y": 1, "z": 0}, "yAxis": {"x": -1, "y": 0, "z": 0},
         "zAxis": {"x": 0, "y": 0, "z": 1}}
 
 
+BOX = {"basePoint": {"x": 0, "y": 0, "z": 0}, "size": {"x": 4, "y": 1, "z": 1}}
+
+
 @pytest.mark.parametrize("version, warned", [("3.1.0", True), ("3.2.0", False)])
 def test_morph_axes_turn_the_other_way_before_tapir_3_2_0(version, warned):
-    from archicad_mcp.core.create import _morph_axes_warnings
     conn = Plan(tapir_version=version).connection()
-    items = [{}, dict(AXES), {}]
-    warnings = _morph_axes_warnings(conn, "morph", items, [0, 1, 2])
-    assert bool(warnings) is warned
-    if warned:
-        assert "item 1" in warnings[0] and "opposite way" in warnings[0]
-    assert _morph_axes_warnings(conn, "morph", [{}], [0]) == []
-    assert _morph_axes_warnings(conn, "object", items, [0, 1, 2]) == []
+    result = create_elements(conn, "morph", [BOX, {**BOX, **AXES}])
+    assert result["ready"] == 2
+    turned = [w for w in result["warnings"] if "opposite way" in w]
+    assert len(turned) == int(warned) and all(w.startswith("item 1:") for w in turned)
+    plain = create_elements(conn, "morph", [BOX])["warnings"]
+    assert not any("opposite way" in w for w in plain)
 
 
 def test_a_long_run_of_items_is_named_by_its_first_indices():

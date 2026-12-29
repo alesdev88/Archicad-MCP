@@ -318,7 +318,7 @@ def test_a_class_change_archicad_refused_is_reported():
 def test_new_panel_classes_are_added_and_reported_with_their_index():
     project = ModifyProject(version="3.2.0")
     out = _commit(project, [{"guid": "CW-1", "addPanelClasses": [
-        {"newClassName": "Door", "libraryPartName": "Curtain Wall Panel - Door.gsm",
+        {"newClassName": "Door", "libraryPartName": "CW Panel Door 29.gsm",
          "thickness": 0.04}, {"newClassName": "Plain"}]}])
     assert out["modified"] == 1, out
     assert not {"failed", "not_applied", "partly_applied", "unverified"} & set(out)
@@ -328,23 +328,76 @@ def test_new_panel_classes_are_added_and_reported_with_their_index():
     assert added["hasLibraryPart"] is True and added["thickness"] == 0.04
 
 
-def test_a_panel_class_library_part_is_judged_by_its_type_not_its_spelling():
-    # Tapir takes a file or a document name and reads the document name back; it checks
-    # the part itself, so the read here only looks for a library part panel.
+PANEL_DOOR = "Curtain Wall Panel - Door"
+
+
+@pytest.mark.parametrize("part", [
+    {"libraryPartName": PANEL_DOOR}, {"libraryPartName": "CW Panel Door 29.gsm"},
+    {"libraryPartName": "CW Panel Door 29"}, {"libraryPartName": "curtain wall panel - door"},
+    {"libraryPartIndex": 12}])
+def test_a_panel_class_library_part_lands_under_any_of_its_names(part):
     project = ModifyProject(version="3.2.0")
-    out = _commit(project, [{"guid": "CW-1", "panelClasses": [
-        {"classIndex": 1, "libraryPartName": "Curtain Wall Panel - Door.gsm"}]}])
-    assert out["modified"] == 1
+    out = _commit(project, [{"guid": "CW-1", "panelClasses": [{"classIndex": 1, **part}]}])
+    assert out["modified"] == 1, out
     assert not {"failed", "not_applied", "partly_applied", "unverified"} & set(out)
+    assert project.elements["CW-1"]["details"]["panelClasses"][0]["libraryPartName"] == PANEL_DOOR
 
 
-def test_a_new_panel_class_archicad_did_not_keep_is_not_applied():
+@pytest.mark.parametrize("part", [{"libraryPartName": PANEL_DOOR}, {"libraryPartIndex": 12}])
+def test_a_library_part_that_never_landed_is_not_reported_as_modified(part):
+    # The class holds another library part already, so "a library part panel" proves nothing.
+    project = ModifyProject(version="3.2.0")
+    project.raise_on = {"ModifyCurtainWallClasses"}
+    out = _commit(project, [{"guid": "CW-1", "panelClasses": [{"classIndex": 1, **part}]}])
+    assert out["modified"] == 0 and "stopped" in out
+    assert "the read shows it did not land" in _not_sent(out)["CW-1"]
+
+
+def test_a_library_part_archicad_did_not_keep_is_not_applied():
+    project = ModifyProject(version="3.2.0")
+    project.unkept_classes = {("CW-1", "panelClasses", 1)}
+    out = _commit(project, [{"guid": "CW-1", "panelClasses": [
+        {"classIndex": 1, "libraryPartName": PANEL_DOOR}]}])
+    assert out["modified"] == 0
+    [row] = out["not_applied"][0]["sample"]
+    assert row["sent"] == {"1 (Glass)": {"libraryPartName": PANEL_DOOR}}
+    assert row["read"] == {"1 (Glass)": {"libraryPartName": "Built-in CW Panel"}}
+
+
+def test_a_landed_library_part_counts_when_another_change_did_not():
+    project = ModifyProject(version="3.2.0")
+    project.ignore_draw = {"CW-1"}
+    out = _commit(project, [{"guid": "CW-1", "draw_order": 12, "panelClasses": [
+        {"classIndex": 1, "libraryPartName": PANEL_DOOR}]}])
+    assert out["partly_applied"] == {"count": 1, "guids": ["CW-1"]}
+
+
+def test_new_panel_classes_are_reported_when_the_answer_was_lost():
+    project = ModifyProject(version="3.2.0")
+    project.raise_after = {"ModifyCurtainWallClasses"}
+    out = _commit(project, [{"guid": "CW-1", "addPanelClasses": [{"newClassName": "Door"}]}])
+    assert out["modified"] == 1 and "stopped" in out
+    assert out["added_panel_classes"] == [
+        {"guid": "CW-1", "classes": [{"classIndex": 3, "className": "Door"}]}]
+
+
+def test_new_panel_classes_tapir_refused_are_failed():
+    project = ModifyProject(version="3.2.0")
+    project.fail = {("ModifyCurtainWallClasses", "CW-1"): {"code": 1, "message": "no"}}
+    out = _commit(project, [{"guid": "CW-1", "addPanelClasses": [{"newClassName": "Door"}]}])
+    assert out["modified"] == 0 and out["failed"][0]["message"] == "no"
+    assert "added_panel_classes" not in out
+
+
+def test_a_new_panel_class_missing_after_a_success_is_not_applied():
+    # Tapir reads the class back and fails the item itself; this is the net under it.
     project = ModifyProject(version="3.2.0")
     project.unkept_classes = {("CW-1", "addPanelClasses", 3)}
     out = _commit(project, [{"guid": "CW-1", "addPanelClasses": [{"newClassName": "Door"}]}])
     assert out["modified"] == 0
     assert out["not_applied"] == [{"field": "addPanelClasses", "count": 1, "sample": [
         {"guid": "CW-1", "sent": {"Door": {}}, "read": {"Door": None}}]}]
+    assert "added_panel_classes" not in out
 
 
 def test_commit_with_everything_skipped_sends_nothing():

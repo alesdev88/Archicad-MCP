@@ -459,6 +459,9 @@
       "classIndex": 1,
       "className": "Glass",
       "thickness": 0.024,
+      "hasLibraryPart": true,
+      "libraryPartIndex": 11,
+      "libraryPartName": "Built-in CW Panel",
       "outerSurfaceId": {
        "guid": "5A000000-0000-0000-0000-000000000012"
       }
@@ -466,7 +469,8 @@
      {
       "classIndex": 2,
       "className": "Spandrel",
-      "thickness": 0.05
+      "thickness": 0.05,
+      "hasLibraryPart": false
      }
     ]
    }
