@@ -144,10 +144,9 @@ with `create_elements`. A dimension changes its settings only,
 never its measured lines or arc. A curtain wall panel takes `classIndex`,
 the panel class (1 or more; the dry run shows the current `className` beside it),
 or, from Tapir 3.1.0 and in a call without `classIndex`, `isHidden` (true deletes the
-panel, false brings it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. Live on Archicad 29 build 5101
-with Tapir 2.0.2, Archicad applied no class change, in either direction: Tapir
-answers that Archicad accepted the change but did not apply it, and the commit
-lists the panel under `failed` ([Known issues](known-issues.md)). Panels and pictures take no
+panel, false brings it back), `className`, `centroid` and `isDefaultSubElement`. It is judged by its curtain wall's editability. A class
+change lands from Tapir 3.2.0; an older one answers that Archicad accepted the change
+but did not apply it, and the commit lists the panel under `failed`. Panels and pictures take no
 story, layer, draw order or `id`. Archicad cannot change a picture in place: it
 replaces it with a new one with a new GUID, and the labels, dimensions,
 properties and classifications of the old one are lost. A commit therefore
@@ -168,7 +167,12 @@ refused with the reason: `linkToSettings` on every type (give `story`), and thos
 Archicad never keeps, which would fail the element's whole change (a beam's
 `junctionSequence`, a wall's `connectionPriority`, a hatch's `areaTextContent`, `areaTextLayerId` and
 `areaTextLeaderPoints`, a curtain wall's `boundaryFramePosition`, `junctionPlacement`
-and `accessoryType`).
+and `accessoryType`). So are an object's or a lamp's `offset` and `useFixedAngle`:
+Archicad keeps the library part's own values.
+
+A morph's `xAxis`, `yAxis` and `zAxis` are the directions of its own axes in the project
+from Tapir 3.2.0. An older Tapir turns the morph the opposite way from the axes given,
+and `modify_elements` and `create_elements` warn about it.
 
 On Tapir 2.2.0 a curtain wall takes `frameClasses` and `panelClasses`: its custom frame
 classes (4 and up) and its panel classes (1 and up), each picked by `classIndex` or
@@ -186,6 +190,14 @@ and `segment`, one placed segment, in a call of its own. Its `coordinates` and
 and panel thickness landed and read back; a panel class surface did not: Archicad
 accepted it and applied nothing, and the commit lists it under `failed`.
 
+From Tapir 3.2.0 a panel class also takes a library part, so a curtain wall can get door
+panels without a favourite: `libraryPartName` (or `libraryPartIndex`) in `panelClasses`
+changes a class, and `addPanelClasses` adds one, a copy of the first panel class or of
+the one `copyOfClassIndex` or `copyOfClassName` names, under its `newClassName`. The dry
+run shows the number the new class will get, the commit returns it under
+`added_panel_classes`, and a second call gives it to single panels as their
+`classIndex`. Archicad 29 keeps no `panelType` Generic on a class.
+
 `one_undo_step=true` (Tapir 2.2.0) sends the whole commit as one `ExecuteCommands`: one
 Undo in Archicad takes it all back, and it is all or nothing. When one change fails,
 Archicad rolls back everything, `modified` is 0, `rolled_back` is true, `failed` names
@@ -194,7 +206,8 @@ does not run (beams, columns, doors, windows, stairs, railings, markers, labels,
 dimensions, curtain walls and their panels, pictures), the door and window leaf write,
 or Suspend Groups switched for a move is refused before anything is sent, and the dry
 run says whether the call can go as one step. Without it a commit stays best effort,
-one undo step per command.
+one undo step per command (Tapir adds one of its own when it puts a railing right after a
+story change).
 
 `apply_favorites` makes elements match an office favourite: "make these 40 doors
 Internal Door". Without a favourite it lists the ones that fit. The dry run
@@ -259,7 +272,7 @@ beams, columns, slabs, roofs, shells, morphs, meshes, stairs, railings (also alo
 a 3D polyline), zones, curtain walls, grid elements, objects, lamps, doors and
 windows in walls, skylights in roofs and shells, openings (also from the Opening
 tool's settings, Archicad 29), analytical loads, supports and links (Archicad 26),
-MEP routes, elements, flexible segments and take-offs (Archicad 28), electrical
+wall ends (Tapir 3.2.0), MEP routes, elements, flexible segments and take-offs (Archicad 28), electrical
 panels, devices and circuits (Archicad 30), sections, elevations (Tapir 2.0), interior elevations, detail
 and worksheet markers, hotlink instances, 2D lines to texts and labels, keynote
 labels, dimensions, angle and radial dimensions, pictures, change markers (Tapir 2.0.1)
@@ -281,7 +294,9 @@ circles, polylines, splines, hatches, hotspots, texts and labels, and from Tapir
 a label's parent is not checked, because that check knows only the active window's
 elements. From Tapir 2.2.0 items take `drawIndex`, the Display Order level (1 to 14),
 columns take their end cuts, and walls a polygonal outline (`geometryType`
-Polygonal with `polygonOutline` and `polygonArcs`).
+Polygonal with `polygonOutline` and `polygonArcs`). From Tapir 3.2.0 a curtain wall takes
+curved segments (`arcs`) and `angle` 0 (horizontal), a spline its own `bezierHandles`,
+and a skylight its marker (`markerLibraryPartName`).
 
 From Tapir 3.0.0 a wall item may carry `openings`: door and window items as
 `create_elements` takes them for those types, each with `kind` `door` or `window`
@@ -412,8 +427,8 @@ there. `replace_embedded=true` replaces a part already in the embedded library. 
 
 `list_api_commands`, `describe_api_command`, `execute_read_api_command` and
 `execute_write_api_command` reach the whole official and Tapir command surface:
-922 commands with the Tapir 3.1.0 definitions (73 official, 849 Tapir), 402
-reads and 520 writes. The write half needs `confirm=true`, because it can reach
+929 commands with the Tapir 3.2.0 definitions (73 official, 856 Tapir), 404
+reads and 525 writes. The write half needs `confirm=true`, because it can reach
 `DeleteElements` and `QuitArchicad`; its form shows the command and its
 parameters (only with **Confirm changes in forms** on). The
 [API dashboard](https://alesdev88.github.io/Archicad-MCP/api-dashboard.html)

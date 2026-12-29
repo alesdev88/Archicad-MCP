@@ -325,7 +325,7 @@ def test_classifications_go_through_the_official_api_without_tapirs_command():
     assert model.calls("API.SetClassificationsOfElements")
 
 
-@pytest.mark.parametrize("tapir", ["1.7.3", "1.8.0"])
+@pytest.mark.parametrize("tapir", ["1.7.3", "1.8.0", "2.0.2", "3.2.0"])
 def test_a_value_the_parameter_script_replaces_is_not_applied(tapir):
     # 1.8.0 fails the whole element for it (#1698); the read back still tells
     # the kept parameter from the replaced one.

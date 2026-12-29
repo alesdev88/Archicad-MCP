@@ -42,6 +42,7 @@ from archicad_mcp.core.attributes import (
 )
 from archicad_mcp.core.definition_edit import Definitions
 from archicad_mcp.core.element_data import cap_list, error_fields
+from archicad_mcp.tapir_requirements import _key, installed_version
 
 TOOL = "edit_attributes"
 ACTIONS = ("create", "modify", "delete", "replace")
@@ -467,7 +468,7 @@ def _plan_modify_fields(ctx: _Context, plan: Plan, fields: dict) -> None:
             plan.errors.append(f"{attr.name} '{asked['name']}' already exists (or a name "
                                "differing only in case or spaces does)")
             return
-    merged, err = _merge(attr, current, asked)
+    merged, err = _merge(attr, current, asked, ctx.conn)
     if err:
         plan.errors.append(err)
         return
@@ -533,7 +534,17 @@ def _whole(value):
     return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
-def _merge(attr: AttrType, current: dict, asked: dict) -> tuple[dict, str | None]:
+# From here Tapir clears a texture flag sent as false and reads it back (#4463).
+TEXTURE_FLAGS_OFF_TAPIR = (3, 2, 0)
+
+
+def _switches_flags_off(conn: ArchicadConnection) -> bool:
+    version = installed_version(conn)
+    return version is not None and _key(version) >= TEXTURE_FLAGS_OFF_TAPIR
+
+
+def _merge(attr: AttrType, current: dict, asked: dict,
+           conn: ArchicadConnection) -> tuple[dict, str | None]:
     merged: dict = {}
     for key, value in asked.items():
         now = current.get(key)
@@ -563,9 +574,9 @@ def _merge(attr: AttrType, current: dict, asked: dict) -> tuple[dict, str | None
             texture = now or {}
             off = [k for k, v in value.items()
                    if v is False and texture.get(k) is True]
-            if off:
-                return {}, (f"texture {off} cannot be switched off: Tapir can only switch "
-                            "texture flags on")
+            if off and not _switches_flags_off(conn):
+                return {}, (f"texture {off} cannot be switched off: Tapir before 3.2.0 only "
+                            "switches texture flags on; install_tapir updates it")
             merged[key] = {**texture, **value}
         elif isinstance(value, dict) and isinstance(now, dict):
             merged[key] = {**now, **value}

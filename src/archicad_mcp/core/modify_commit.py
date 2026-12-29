@@ -2,9 +2,10 @@
 
 Order: SetDetailsOfElements (story, layer, draw order), then the
 keep_elevation move, then the Modify commands, then a read of every sent
-element. SetDetailsOfElements answers doors, windows and skylights that need
-their host first (ElementCommands.cpp pre-scan, 1.5.9 to 1.7.1), so each batch
-is sent in that order and results still match by position. Draw order steps
+element. Up to Tapir 3.1.0 SetDetailsOfElements answers doors, windows and
+skylights that need their host first (ElementCommands.cpp pre-scan), from 3.2.0 in
+the order of the input, so each batch is sent in that order already and results
+match by position on either. Draw order steps
 answer success whether or not they moved anything, and Archicad discards some
 fields silently, so success is not trusted: the readback decides `modified`.
 
@@ -69,6 +70,8 @@ UNDO_NAME = "modify_elements"
 # with another schema, so the version is checked as well as the registration.
 EXECUTE_SINCE = (2, 2, 0)
 _COMMON = ("story", "layer", "draw_order", "id")
+# The height a railing's story change must leave it at, as a report names it.
+ELEVATION = "elevation"
 
 
 def setdetails_order(planned: list[Planned]) -> list[Planned]:
@@ -106,6 +109,8 @@ def _command_of(p: Planned, name: str) -> str | None:
         return SET_DETAILS
     if name == "keep_elevation":
         return MOVE
+    if name == ELEVATION:
+        return SET_DETAILS
     return p.command
 
 
@@ -116,6 +121,13 @@ def _has_common(p: Planned) -> bool:
 
 def _moves_back(p: Planned) -> bool:
     return bool(p.keep_elevation and p.level_shift)
+
+
+def _goes_with_story(p: Planned) -> bool:
+    """Whether the read has to show a railing as far above its new story as it was above the
+    old one (modify_fields.RAILING_STORY_FIXED_IN); not when the change sets its height."""
+    return bool(p.type == "Railing" and p.level_shift and not p.keep_elevation
+                and not set(p.item) & mf.RELATIVE_Z_FIELDS.get(p.command, frozenset()))
 
 
 def batch_commands() -> frozenset[str]:
@@ -221,6 +233,7 @@ class _Run:
         self.stopped: APIErrorBase | ArchicadUnavailableError | None = None
         self.suspend_left_on: str | None = None
         self.replaced: dict[str, str] = {}               # GUID -> the new element's GUID
+        self.added_classes: dict[str, list[dict]] = {}   # curtain wall -> its new panel classes
         self.one_step = one_step
         self.queue: list[tuple[str, list[Planned], dict]] = []
         self.step: dict | None = None                    # the ExecuteCommands call, once sent
@@ -246,7 +259,11 @@ class _Run:
         if not isinstance(outcome, dict):
             return False
         if command not in mf.ELEMENT_ANSWERS:
-            return outcome.get("success") is True
+            if outcome.get("success") is not True:
+                return False
+            if outcome.get("addedPanelClasses"):
+                self.added_classes[p.guid] = outcome["addedPanelClasses"]
+            return True
         element = outcome.get("elementId")
         new = element.get("guid") if isinstance(element, dict) else None
         if not isinstance(new, str) or not new:
@@ -490,13 +507,16 @@ def _judge(run: _Run, p: Planned, read: dict, levels: dict[int, float],
     # as landed after a rollback.
     if _moves_back(p) and not undone:
         checks.append(("keep_elevation", _absolute_height(p.entry, levels)))
+    elif _goes_with_story(p) and not undone:
+        height = _absolute_height(p.entry, levels)
+        checks.append((ELEVATION, None if height is None else height + p.level_shift))
     landed = pending = False
     for name, expected in checks:
         command = _command_of(p, name)
         if command not in sent:
             pending = True
             continue
-        if name == "keep_elevation":
+        if name in ("keep_elevation", ELEVATION):
             if expected is None:
                 verdict.count_unverified(name)
                 continue
@@ -582,6 +602,26 @@ def _rollback_note(rollback: dict, read: bool, changed: bool) -> str:
             "other elements. Fix or leave out the failed elements and send again.")
 
 
+def _added_classes(run: _Run, after: dict[str, dict] | None) -> list[dict]:
+    """The panel classes each curtain wall got, with the classIndex a panel or a cell takes to
+    use them: as the read after the commit shows them, also when the answer was lost, or as
+    Tapir answered when that read failed."""
+    if after is None:
+        return [{"guid": guid, "classes": classes}
+                for guid, classes in run.added_classes.items() if run.rollback is None]
+    out = []
+    for guid, p in run.sent.items():
+        names = p.expected.get(mf.ADDED_CLASSES)
+        if not names:
+            continue
+        read = mf.current_value(p.command, mf.ADDED_CLASSES, after.get(guid, {})) or {}
+        classes = [{"classIndex": read[name].get("classIndex"), "className": name}
+                   for name in names if name in read]
+        if classes:
+            out.append({"guid": guid, "classes": classes})
+    return out
+
+
 def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) -> dict:
     """Send the plan and read it back. With `one_undo_step` the commands go as one
     ExecuteCommands call; undo_step_check must have passed the plan."""
@@ -631,6 +671,9 @@ def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) ->
         if rest:
             result["unconfirmed"]["not_shown"] = rest
         after = mates_after = None
+    added = _added_classes(run, after)
+    if added:
+        result["added_panel_classes"] = added
     unset, leaves_written = _write_leaves(run, plan)
 
     verdict = _Verdict()

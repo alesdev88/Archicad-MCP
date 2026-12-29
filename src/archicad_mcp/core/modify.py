@@ -156,6 +156,31 @@ class _Context:
         self.layers = layers
         self.tapir = tapir
         self._attributes: dict[str, list[dict]] = {}
+        self._library = None
+
+    def library_part(self, name: str) -> tuple[str, str]:
+        """(the name to send for a library part, the document name it reads back under).
+
+        Found as Tapir finds it (FindLibPartIndexByFileOrDocumentName): the first loaded
+        part whose file or document name is `name`, with or without .gsm; another case is
+        sent as the document name. A library that cannot be listed, or not all of it, leaves
+        a name it does not show for Tapir to judge."""
+        # create imports favorites, which imports this module.
+        from archicad_mcp.core.create import LoadedParts, closest_names
+        if self._library is None:
+            self._library = LoadedParts(self.conn)
+        parts = sorted(self._library.parts(), key=lambda e: e.get("index") or 0)
+        wanted = {name, name if name.lower().endswith(".gsm") else f"{name}.gsm"}
+        for part in parts:
+            if wanted & {part.get("fileName"), part.get("documentName")}:
+                return name, str(part.get("documentName"))
+        spelt = self._library.spellings().get(name.strip().casefold())
+        if spelt is not None:
+            return spelt, spelt
+        if self._library.answer() is None or not self._library.complete():
+            return name, name.removesuffix(".gsm")
+        names = sorted({str(part.get("documentName")) for part in parts})
+        raise _Skip(f"no loaded library part named '{name}'{closest_names(name, names)}")
 
     def attributes(self, attribute_type: str) -> list[dict]:
         if attribute_type not in self._attributes:
@@ -308,7 +333,8 @@ def _plan_common(p: Planned, fields: dict, ctx: _Context) -> None:
 def _pick_class(name: str, item: dict, classes: list[dict]) -> dict:
     """The class of the curtain wall a class item picks by classIndex, className or both;
     a name matches as layer names do (exact first, then trimmed and caseless)."""
-    word = mf.CLASS_LISTS[name]
+    word = mf.CLASS_LISTS.get(name, "panel")
+    index_field = "copyOfClassIndex" if name == mf.ADDED_CLASSES else "classIndex"
     listing = ", ".join(mf.class_label(c) for c in classes)
     has = (f"its {word} classes are {listing}" if classes
            else f"it has no {'custom ' if word == 'frame' else ''}{word} classes")
@@ -329,7 +355,7 @@ def _pick_class(name: str, item: dict, classes: list[dict]) -> dict:
     if by_index is None and by_name is None:
         raise _Skip(f"{name}: each item picks its {word} class by classIndex or className")
     if by_index is not None and by_name is not None and by_index is not by_name:
-        raise _Skip(f"{name}: classIndex {item['classIndex']} is "
+        raise _Skip(f"{name}: {index_field} {item['classIndex']} is "
                     f"'{by_index.get('className')}', not '{item['className']}'")
     return by_index or by_name
 
@@ -340,6 +366,24 @@ def _shown_class_field(key: str, value, given, ctx: _Context):
     if key in mf.ATTRIBUTE_FIELDS:
         return "not overridden" if value is None else _shown_current(key, value, ctx)
     return _project(value, given)
+
+
+def _class_values(name: str, item: dict, ctx: _Context) -> tuple[dict, dict]:
+    """(the fields a class item sets, what they read back as): the same but for a library
+    part, which reads back under its document name."""
+    refused = mf.class_refusal(item)
+    if refused is not None:
+        raise _Skip(f"{name}: {refused}")
+    fields = mf.class_fields(name)
+    given = {k: v for k, v in item.items() if k in fields}
+    expected = dict(given)
+    if "libraryPartName" in given:
+        try:
+            given["libraryPartName"], expected["libraryPartName"] = ctx.library_part(
+                given["libraryPartName"])
+        except _Skip as skip:
+            raise _Skip(f"{name}: {skip}") from None
+    return given, expected
 
 
 def _plan_classes(p: Planned, name: str, value, ctx: _Context) -> None:
@@ -364,18 +408,60 @@ def _plan_classes(p: Planned, name: str, value, ctx: _Context) -> None:
     for item in value:
         picked = _pick_class(name, item, classes)
         label = mf.class_label(picked)
-        given = {k: v for k, v in item.items() if k in fields}
+        given, reads = _class_values(name, item, ctx)
         if label in expected:
             raise _Skip(f"{name}: {word} class {label} is given twice")
         if not given:
             raise _Skip(f"{name}: {word} class {label} is given without a field to change")
         sent.append({"classIndex": picked["classIndex"], **given})
-        expected[label] = given
-        current[label] = {k: _shown_class_field(k, picked.get(k), v, ctx)
+        expected[label] = reads
+        read = mf.class_read(picked)
+        current[label] = {k: _shown_class_field(k, read.get(k), v, ctx)
                           for k, v in given.items()}
         new[label] = {k: _shown_class_field(k, v, v, ctx) for k, v in given.items()}
     p.item[name] = sent
     p.display[name] = {"current": current, "new": new}
+    p.expected[name] = expected
+
+
+def _plan_added_classes(p: Planned, value, ctx: _Context) -> None:
+    """A curtain wall's addPanelClasses (Tapir 3.2.0): each a copy of one of its panel
+    classes, the first unless copyOfClassIndex or copyOfClassName picks another, under a name
+    of its own. Archicad numbers them after the existing ones, in the order given."""
+    name = mf.ADDED_CLASSES
+    fields = mf.class_fields(name)
+    if isinstance(value, list):
+        value = [{k: _resolve(k, v, ctx)[0] if k in fields else v for k, v in item.items()}
+                 if isinstance(item, dict) else item for item in value]
+    refused = _schema_refusal(mf.CURTAIN_WALL_CLASSES, {name: value})
+    if refused is not None:
+        raise _Skip(refused)
+    if not value:
+        raise _Skip(f"{name} lists no class to add")
+    classes = (p.entry.get("details") or {}).get("panelClasses")
+    if not isinstance(classes, list):
+        raise _Skip(f"{name}: GetDetailsOfElements does not list this curtain wall's panel "
+                    "classes (Archicad could not return them), so none can be copied")
+    if not classes:
+        raise _Skip(f"{name}: this curtain wall has no panel class to copy")
+    taken = {c.get("className") for c in classes}
+    sent, new, expected = [], {}, {}
+    for item in value:
+        called = item["newClassName"]
+        if called in taken:
+            raise _Skip(f"{name}: this curtain wall already has a panel class named '{called}'")
+        if called in expected:
+            raise _Skip(f"{name}: the panel class '{called}' is given twice")
+        pick = {key: item[given] for key, given in (("classIndex", "copyOfClassIndex"),
+                                                    ("className", "copyOfClassName"))
+                if given in item}
+        source = _pick_class(name, pick, classes) if pick else classes[0]
+        given, expected[called] = _class_values(name, item, ctx)
+        sent.append({"newClassName": called, "copyOfClassIndex": source["classIndex"], **given})
+        label = f"{len(classes) + len(sent)} ({called}), a copy of {mf.class_label(source)}"
+        new[label] = {k: _shown_class_field(k, v, v, ctx) for k, v in given.items()}
+    p.item[name] = sent
+    p.display[name] = {"current": None, "new": new}
     p.expected[name] = expected
 
 
@@ -396,6 +482,9 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         if name not in allowed:
             raise _Skip(f"{command} has no field '{name}'; it takes: "
                         f"{', '.join(sorted(allowed))}")
+        if name == mf.ADDED_CLASSES:
+            _plan_added_classes(p, value, ctx)
+            continue
         if command == mf.CURTAIN_WALL_CLASSES:
             _plan_classes(p, name, value, ctx)
             continue
@@ -451,6 +540,10 @@ def _element_warnings(p: Planned, typed: dict, ctx: _Context) -> list[str]:
         else:
             out.append("keeps its height above the story, so it moves by "
                        f"{p.level_shift:+.2f} m")
+        if p.type == "Railing" and ctx.tapir < mf.RAILING_STORY_FIXED_IN:
+            out.append("Tapir before 3.2.0 moves a railing twice as far as its story: the "
+                       "commit reports the height it got; set bottomOffset in a second call, "
+                       "or update Tapir with install_tapir first")
     if p.command is not None:
         z_field = mf.ABSOLUTE_Z_FIELDS.get(p.command)
         z = mf.absolute_z(p.command, z_field, p.item.get(z_field)) if z_field else None

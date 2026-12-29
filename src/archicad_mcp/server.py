@@ -476,7 +476,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "\"name\"?, \"description\"?}. Systems: {\"system\": \"Name\", \"name\"?, "
         "\"description\"?, \"source\"?, \"version\"?, \"date\"? (YYYY-MM-DD)}. Items "
         "keep their GUID, so classified elements and property availability stay "
-        "attached. Moving an item to another parent is not supported. In a Teamwork "
+        "attached. This tool does not move an item to another parent; from Tapir 3.2.0 "
+        "MoveClassificationItems (execute_write_api_command) does. In a Teamwork "
         "project the Classifications set must be reserved first (reserve_elements "
         "object_sets)."),
         **_tool_meta("Edit classifications", read_only=False, destructive=True))
@@ -515,7 +516,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "Create elements of any type Tapir can create. element_type: model wall, "
         "beam, column, slab, roof, shell, morph, mesh, stair, railing, railing_polyline, "
         "zone, curtain_wall, grid_element, object, lamp; hosted door, window (in a wall), "
-        "skylight (in a roof or shell), opening; MEP mep_route, mep_element, "
+        "wall_end (Tapir 3.2.0), skylight (in a roof or shell), opening; "
+        "MEP mep_route, mep_element, "
         "mep_flexible_segment, mep_take_off (Archicad 28+), electrical_panel, "
         "electrical_device, electrical_circuit (Archicad 30); markers section, "
         "elevation, interior_elevation, detail_marker, worksheet_marker; hotlink_instance; 2D "
@@ -784,11 +786,14 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "(ModifyCurtainWallPanels: classIndex, the panel class, 1 or more, or from Tapir "
         "3.1.0 without classIndex isHidden, where true deletes the panel, className, "
         "centroid and isDefaultSubElement; a panel "
-        "takes its curtain wall's editability; live on Archicad 29 build 5101 with Tapir "
-        "2.0.2 Archicad applied no class change, which comes back under failed). From Tapir "
+        "takes its curtain wall's editability; before Tapir 3.2.0 Archicad applied no class "
+        "change, which comes back under failed). From Tapir "
         "2.2.0 a curtain wall takes frameClasses and panelClasses (ModifyCurtainWallClasses, "
         "each class by classIndex or className; every frame or panel of the class takes the "
-        "change); its other settings go through ModifyCurtainWalls in a call without the "
+        "change), and from 3.2.0 a panel class a library part (libraryPartName, e.g. a door "
+        "panel) and addPanelClasses, new classes copied from existing ones, whose classIndex "
+        "'added_panel_classes' gives for the panels; its other settings go through "
+        "ModifyCurtainWalls in a call without the "
         "class lists (height, zCoordinate, flipped, offset, nominalWidth, pens and line "
         "types, from Tapir 3.0.0 boundaryFrame, cornerFrame, zoneRel, distanceInside, "
         "distanceOutside, and from 3.1.0 cutFillPen; segmentDefaults, cornerFrameClass, "
@@ -1311,8 +1316,11 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
     def publish(publisher_set_name: str, port: int | None = None) -> dict:
         return _publish.publish(_tapir_conn(port, "publish"), publisher_set_name)
 
+    from archicad_mcp.tapir_install.release import load_pinned
+
     @mcp.tool(description=(
-        "Install the pinned Tapir add-on (2.0.0) into Archicad's Add-Ons folder. "
+        f"Install the pinned Tapir add-on ({load_pinned().version}) into Archicad's Add-Ons "
+        "folder. "
         "Dry run by default: it finds every Archicad on this computer, downloads and "
         "checks the file (sha256) and says what it would do. confirm=true writes. "
         "Never replaces an existing Tapir unless replace_existing=true, and then "
@@ -1327,7 +1335,6 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
                       confirm: bool = False) -> dict:
         from archicad_mcp.tapir_install import InstallError
         from archicad_mcp.tapir_install import run as _tapir_run
-        from archicad_mcp.tapir_install.release import load_pinned
         answers: list[ask.Answer] = []
 
         def confirm_rows(rows):

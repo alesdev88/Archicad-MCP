@@ -248,10 +248,13 @@ class FakeModel:
                     target["dimension1"] = len(value)
                 target["value"] = value
             if not_kept and tuple(map(int, self.tapir_version.split("."))) >= (1, 8, 0):
-                # Tapir 1.8.0 (#1698) reads the parameters back and fails the element
+                # Tapir 1.8.0 (#1698) reads the parameters back and fails the element; its
+                # sentence says "the given value of" from 2.0.2.
+                given = "given " if tuple(map(int, self.tapir_version.split("."))) \
+                    >= (2, 0, 2) else ""
                 results.append({"success": False, "error": {"code": -2130313112, "message": (
                     f"Archicad accepted the change of element with guid {guid} but did not "
-                    f"keep the value of {', '.join(not_kept)}: reading the parameters back "
+                    f"keep the {given}value of {', '.join(not_kept)}: reading the parameters back "
                     "gives another value. The other given parameters were written.")}})
                 continue
             results.append({"success": True})

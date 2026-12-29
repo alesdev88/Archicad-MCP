@@ -59,15 +59,15 @@ CLASSES = "ModifyCurtainWallClasses"
 
 def test_a_curtain_wall_takes_only_its_class_lists():
     assert TYPE_COMMANDS["CurtainWall"] == CLASSES
-    assert allowed_fields(CLASSES) == {"frameClasses", "panelClasses"}
+    assert allowed_fields(CLASSES) == {"frameClasses", "panelClasses", "addPanelClasses"}
     assert "elementId" not in item_schema(CLASSES).get("required", [])
 
 
 @pytest.mark.parametrize("field", ["thickness", "height", "frames", "panels"])
 def test_a_curtain_walls_other_fields_do_not_go_with_its_classes(field):
     assert refusal(CLASSES, field, {field: 1, "panelClasses": []}, CW, (2, 2, 0)) == (
-        "a curtain wall's frameClasses and panelClasses go through ModifyCurtainWallClasses "
-        "and its other settings through ModifyCurtainWalls, one command per element in a "
+        "a curtain wall's frameClasses, panelClasses and addPanelClasses go through "
+        "ModifyCurtainWallClasses and its other settings through ModifyCurtainWalls, one command per element in a "
         "call: send the classes and the other settings in two calls")
 
 
@@ -76,6 +76,7 @@ def test_a_curtain_walls_command_follows_its_fields():
     assert command_for("CurtainWall", {"panelClasses": []}) == CLASSES
     assert command_for("CurtainWall", {"zoneRel": "None"}) == CURTAIN_WALLS
     assert command_for("CurtainWall", {"zoneRel": "None", "frameClasses": []}) == CLASSES
+    assert command_for("CurtainWall", {"addPanelClasses": []}) == CLASSES
     assert command_for("Wall", {"height": 3}) == "ModifyWalls"
     assert {"zoneRel", "boundaryFrame", "cornerFrame", "height", "offset",
             "frameCutLineTypeId"} <= allowed_fields(CURTAIN_WALLS)
@@ -103,6 +104,20 @@ def test_curtain_wall_classes_are_read_by_class():
     assert list(current_value(CLASSES, "panelClasses", CW)) == ["1 (Glass)", "2 (Spandrel)"]
     assert current_value(CLASSES, "panelClasses", {"details": {}}) is None
     assert compared(CLASSES, "frameClasses") and compared(CLASSES, "panelClasses")
+
+
+def test_a_panel_class_reads_its_panel_type_from_has_library_part():
+    # Tapir takes panelType and reads it back as hasLibraryPart.
+    entry = {"details": {"panelClasses": [
+        {"classIndex": 1, "className": "Glass", "thickness": 0.02, "hasLibraryPart": False},
+        {"classIndex": 2, "className": "Door", "thickness": 0.04, "hasLibraryPart": True,
+         "libraryPartIndex": 7, "libraryPartName": "Curtain Wall Panel - Door"}]}}
+    read = current_value(CLASSES, "panelClasses", entry)
+    assert read["1 (Glass)"]["panelType"] == "Generic"
+    assert read["2 (Door)"]["panelType"] == "LibraryPart"
+    added = current_value(CLASSES, "addPanelClasses", entry)
+    assert list(added) == ["Glass", "Door"] and added["Door"]["thickness"] == 0.04
+    assert current_value(CLASSES, "addPanelClasses", {"details": {}}) is None
 
 
 def test_a_class_change_warns_that_the_whole_class_takes_it():
@@ -326,6 +341,36 @@ def test_fields_new_in_tapir_3_1_0_are_refused_on_an_older_one(command, field, v
     assert refusal(command, field, {field: value}, {}, (3, 1, 0)) is None
 
 
+@pytest.mark.parametrize("field, value, named", [
+    ("addPanelClasses", [{"newClassName": "Door"}], "addPanelClasses"),
+    ("panelClasses", [{"classIndex": 1, "libraryPartName": "X", "panelType": "LibraryPart"}],
+     "panelClasses.[].libraryPartName, panelClasses.[].panelType"),
+    ("panelClasses", [{"classIndex": 1, "libraryPartIndex": 7}],
+     "panelClasses.[].libraryPartIndex"),
+])
+def test_library_part_panel_classes_are_refused_before_tapir_3_2_0(field, value, named):
+    reason = refusal(CLASSES, field, {field: value}, CW, (3, 1, 0))
+    assert f"takes {named} from Tapir 3.2.0" in reason and "3.1.0" in reason
+    assert refusal(CLASSES, field, {field: value}, CW, (3, 2, 0)) is None
+
+
+@pytest.mark.parametrize("command", ["ModifyObjects", "ModifyLamps"])
+@pytest.mark.parametrize("field, value", [("offset", {"x": 1, "y": 0}), ("useFixedAngle", True)])
+def test_an_objects_offset_and_fixed_angle_stay_refused_on_tapir_3_2_0(command, field, value):
+    # Live 29.12.2026 (AC 29, Tapir 3.2.0): kept on none of six library parts. Tapir now
+    # fails the item, but only after its other fields landed.
+    for tapir in ((3, 1, 0), (3, 2, 0)):
+        reason = refusal(command, field, {field: value}, OBJECT, tapir)
+        assert "discards" in reason and "from 3.2.0 it fails" in reason
+
+
+@pytest.mark.parametrize("axis", ["xAxis", "yAxis", "zAxis"])
+def test_morph_axes_warn_before_tapir_3_2_0_that_they_turn_the_other_way(axis):
+    [warning] = side_effects("ModifyMorphs", {axis: {"x": 1, "y": 0}}, MORPH, (3, 1, 0))
+    assert "opposite way" in warning and "3.2.0" in warning
+    assert side_effects("ModifyMorphs", {axis: {"x": 1, "y": 0}}, MORPH, (3, 2, 0)) == []
+
+
 # From a comparison of Tapir's own 3.0.0 and 3.1.0 definitions, not from the table under test.
 _INSETS = {"jambDepthHead", "jambDepthLeft", "jambDepthRight", "jambDepthSill", "wallCutUsing"}
 NEW_IN_3_1_0 = {
@@ -344,6 +389,16 @@ def test_every_field_new_in_tapir_3_1_0_is_gated():
     from archicad_mcp.core.modify_fields import FIELD_SINCE
     gated = {key for key, since in FIELD_SINCE.items() if since == (3, 1, 0)}
     assert gated == {(c, field) for c, fields in NEW_IN_3_1_0.items() for field in fields}
+
+
+def test_every_field_new_in_tapir_3_2_0_is_gated():
+    # From a comparison of Tapir's own 3.1.0 and 3.2.0 definitions.
+    from archicad_mcp.core.modify_fields import FIELD_SINCE, SUBFIELD_SINCE
+    assert {key for key, since in FIELD_SINCE.items() if since == (3, 2, 0)} == {
+        (CLASSES, "addPanelClasses")}
+    assert {key: set(parts) for key, (parts, since) in SUBFIELD_SINCE.items()
+            if since == (3, 2, 0)} == {(CLASSES, "panelClasses"): {
+                "[].libraryPartIndex", "[].libraryPartName", "[].panelType"}}
 
 
 def test_parts_of_railing_segments_are_gated_by_the_release_that_brought_each():

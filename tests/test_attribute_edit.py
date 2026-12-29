@@ -33,14 +33,15 @@ ALL_PROPERTIES = {"properties": [
 ELEMENTS = {G("w-1"): 2, G("w-2"): 2}
 
 
-def make(teamwork=None, missing=(), elements=None, store=None, window="FloorPlan"):
+def make(teamwork=None, missing=(), elements=None, store=None, window="FloorPlan",
+         tapir_version="1.7.1"):
     store = store or WritableStore(properties={(G("bm-8"), FIRE): "EI 60"})
     elements = ELEMENTS if elements is None else elements
     official = {"API.IsAddOnCommandAvailable": lambda p: {
                     "available": p["addOnCommandId"]["commandName"] not in missing},
                 "API.GetProductInfo": {"version": 29, "buildNumber": 5101}}
     tapir = store.tapir_table()
-    tapir["GetAddOnVersion"] = {"version": "1.7.1"}
+    tapir["GetAddOnVersion"] = {"version": tapir_version}
     tapir["GetAllProperties"] = ALL_PROPERTIES
     tapir["GetProjectInfo"] = {"projectName": "MCP-Test", "isTeamwork": teamwork is not None}
     tapir["GetCurrentWindowType"] = {"currentWindowType": window}
@@ -409,7 +410,18 @@ def test_a_texture_flag_cannot_be_switched_off():
     store.records["Surface"][0]["texture"]["mirrorX"] = True
     out = edit_attributes(conn, [{"modify": "Surface", "attribute": "Stucco - White Rough",
                                   "texture": {"mirrorX": False}}])
-    assert "switched off" in out["skipped"][0]["errors"][0]
+    [error] = out["skipped"][0]["errors"]
+    assert "switched off" in error and "3.2.0" in error
+
+
+def test_a_texture_flag_is_switched_off_from_tapir_3_2_0():
+    conn, store = make(tapir_version="3.2.0")
+    store.records["Surface"][0]["texture"]["mirrorX"] = True
+    out = edit_attributes(conn, [{"modify": "Surface", "attribute": "Stucco - White Rough",
+                                  "texture": {"mirrorX": False}}], dry_run=False)
+    [payload] = sent(conn, "CreateSurfaces")
+    assert payload["surfaceDataArray"][0]["texture"]["mirrorX"] is False
+    assert "skipped" not in out or not out["skipped"], out
 
 
 def test_a_texture_change_sends_the_whole_texture():

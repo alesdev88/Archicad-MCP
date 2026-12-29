@@ -358,10 +358,117 @@ def test_a_curtain_walls_other_fields_do_not_go_with_its_classes(field):
     out = _dry(ModifyProject(version="2.2.0"), _classes(
         **{field: 1}, panelClasses=[{"classIndex": 1, "thickness": 0.03}]))
     assert _reason(out, "CW-1") == (
-        f"{field}: a curtain wall's frameClasses and panelClasses go through "
-        "ModifyCurtainWallClasses and its other settings through ModifyCurtainWalls, one "
-        "command per element in a call: send the classes and the other settings in two "
+        f"{field}: a curtain wall's frameClasses, panelClasses and addPanelClasses go "
+        "through ModifyCurtainWallClasses and its other settings through "
+        "ModifyCurtainWalls, one command per element in a call: send the classes and the other settings in two "
         "calls")
+
+
+def test_a_new_panel_class_is_planned_as_a_copy_of_an_existing_one():
+    project = ModifyProject(version="3.2.0")
+    changes = _classes(addPanelClasses=[
+        {"newClassName": "Door", "copyOfClassName": "spandrel",
+         "libraryPartName": "Curtain Wall Panel - Door", "outerSurfaceId": "Paint - White"},
+        {"newClassName": "Plain"}])
+    [planned] = plan_changes(project.connect(), changes).planned
+    assert planned.command == "ModifyCurtainWallClasses"
+    assert planned.item == {"addPanelClasses": [
+        {"newClassName": "Door", "copyOfClassIndex": 2,
+         "libraryPartName": "Curtain Wall Panel - Door",
+         "outerSurfaceId": {"guid": project.attribute_guid("Surface", "Paint - White")}},
+        {"newClassName": "Plain", "copyOfClassIndex": 1}]}
+    shown = _planned(_dry(project, changes), "CW-1")["changes"]["addPanelClasses"]
+    assert shown == {"current": None, "new": {
+        "3 (Door), a copy of 2 (Spandrel)": {"libraryPartName": "Curtain Wall Panel - Door",
+                                             "outerSurfaceId": "Paint - White"},
+        "4 (Plain), a copy of 1 (Glass)": {}}}
+
+
+@pytest.mark.parametrize("added, reason", [
+    ([{"newClassName": "Glass"}],
+     "addPanelClasses: this curtain wall already has a panel class named 'Glass'"),
+    ([{"newClassName": "A"}, {"newClassName": "A"}],
+     "addPanelClasses: the panel class 'A' is given twice"),
+    ([{"newClassName": "A", "copyOfClassIndex": 9}],
+     "addPanelClasses: this curtain wall has no panel class 9; its panel classes are "
+     "1 (Glass), 2 (Spandrel)"),
+    ([{"newClassName": "A", "copyOfClassIndex": 1, "copyOfClassName": "Spandrel"}],
+     "addPanelClasses: copyOfClassIndex 1 is 'Glass', not 'Spandrel'"),
+    ([], "addPanelClasses lists no class to add"),
+])
+def test_a_new_panel_class_that_cannot_be_added_is_refused(added, reason):
+    out = _dry(ModifyProject(version="3.2.0"), _classes(addPanelClasses=added))
+    assert _reason(out, "CW-1") == reason
+
+
+def test_a_curtain_wall_without_panel_classes_has_none_to_copy():
+    project = ModifyProject(version="3.2.0")
+    project.elements["CW-1"]["details"]["panelClasses"] = []
+    out = _dry(project, _classes(addPanelClasses=[{"newClassName": "Door"}]))
+    assert _reason(out, "CW-1") == (
+        "addPanelClasses: this curtain wall has no panel class to copy")
+
+
+def test_a_panel_class_shows_the_library_part_it_has_and_gets():
+    door = "Curtain Wall Panel - Door"
+    out = _dry(ModifyProject(version="3.2.0"), _classes(panelClasses=[
+        {"classIndex": 1, "libraryPartName": door},
+        {"classIndex": 2, "panelType": "LibraryPart", "libraryPartName": door}]))
+    assert _planned(out, "CW-1")["changes"]["panelClasses"] == {
+        "current": {"1 (Glass)": {"libraryPartName": "Built-in CW Panel"},
+                    "2 (Spandrel)": {"panelType": "Generic", "libraryPartName": None}},
+        "new": {"1 (Glass)": {"libraryPartName": door},
+                "2 (Spandrel)": {"panelType": "LibraryPart", "libraryPartName": door}}}
+
+
+@pytest.mark.parametrize("fields, words", [
+    ({"panelType": "Generic", "libraryPartName": "Built-in CW Panel"},
+     "a Generic panel class takes no library part"),
+    ({"panelType": "Generic", "libraryPartIndex": 11},
+     "a Generic panel class takes no library part"),
+    ({"libraryPartName": "Built-in CW Panel", "libraryPartIndex": 11},
+     "give libraryPartName or libraryPartIndex, not both"),
+    ({"libraryPartName": " "}, "libraryPartName is empty"),
+    ({"libraryPartName": "Curtain Wall Panel - Dor"},
+     "no loaded library part named 'Curtain Wall Panel - Dor'; closest: "
+     "Curtain Wall Panel - Door"),
+])
+@pytest.mark.parametrize("name, pick", [("panelClasses", {"classIndex": 1}),
+                                        ("addPanelClasses", {"newClassName": "New"})])
+def test_a_library_part_tapir_would_refuse_is_refused_in_the_dry_run(name, pick, fields, words):
+    # Tapir fails the curtain wall's whole class change over one such item.
+    out = _dry(ModifyProject(version="3.2.0"), _classes(**{name: [{**pick, **fields}]}))
+    assert _reason(out, "CW-1").startswith(f"{name}: {words}")
+
+
+def test_a_library_part_is_sent_unchecked_when_the_library_cannot_be_listed():
+    project = ModifyProject(version="3.2.0")
+    project.raise_on = {"GetAvailableLibraryParts"}
+    [planned] = plan_changes(project.connect(), _classes(
+        panelClasses=[{"classIndex": 1, "libraryPartName": "X.gsm"}])).planned
+    assert planned.item["panelClasses"] == [{"classIndex": 1, "libraryPartName": "X.gsm"}]
+    assert planned.expected["panelClasses"] == {"1 (Glass)": {"libraryPartName": "X"}}
+
+
+def test_a_new_class_name_longer_than_tapir_takes_is_refused():
+    for length, refused in ((254, False), (255, True)):
+        out = _dry(ModifyProject(version="3.2.0"),
+                   _classes(addPanelClasses=[{"newClassName": "n" * length}]))
+        assert bool(out.get("skipped")) is refused
+    assert "at most 254 characters" in _reason(out, "CW-1")
+
+
+def test_a_generic_panel_class_warns_that_archicad_does_not_keep_it():
+    out = _dry(ModifyProject(version="3.2.0"),
+               _classes(panelClasses=[{"classIndex": 1, "panelType": "Generic"}]))
+    assert any("keep no Generic panel class" in w for w in _warnings(out, "CW-1"))
+
+
+def test_a_nominal_width_of_0_is_refused_before_tapir_3_2_0():
+    out = _dry(ModifyProject(version="3.1.0"), _classes(nominalWidth=0))
+    assert "takes nominalWidth 0 from Tapir 3.2.0" in _reason(out, "CW-1")
+    assert _dry(ModifyProject(version="3.2.0"), _classes(nominalWidth=0))["planned_count"] == 1
+    assert _dry(ModifyProject(version="3.1.0"), _classes(nominalWidth=0.1))["planned_count"] == 1
 
 
 def test_a_curtain_walls_own_settings_go_through_modify_curtain_walls():

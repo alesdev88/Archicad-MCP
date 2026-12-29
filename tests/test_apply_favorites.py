@@ -92,7 +92,8 @@ DEFAULTS = {
 
 class Project:
     def __init__(self, elements=None, elsewhere=(), fail_apply=None, version=None,
-                 defaults=None):
+                 defaults=None, moved=None):
+        self.moved = moved or {}             # guid -> the story Archicad moves a stair to
         self.version = version               # GetAddOnVersion; None answers nothing
         self.defaults = defaults             # GetFavoriteDefaults; None answers nothing
         self.elements = copy.deepcopy(elements if elements is not None else
@@ -162,6 +163,13 @@ class Project:
                             entry["details"][k] = copy.deepcopy(v)
                 else:
                     entry[key] = value
+            if guid in self.moved:   # Tapir 3.2.0 stops here, before keepFields
+                story = entry["floorIndex"]
+                entry["floorIndex"] = self.moved[guid]
+                results.append({"success": False, "error": {"code": -2130313112, "message": (
+                    "The favorite was applied, but Archicad moved the stair from story "
+                    f"{story} to story {self.moved[guid]}.")}})
+                continue
             for kept in params.get("keepFields", []):   # Tapir 1.7.3 copies them back
                 source, target = (before, entry) if kept in KEPT_AT_TOP else \
                     (before["details"], entry["details"])
@@ -466,6 +474,29 @@ def test_old_tapir_without_fields():
     result = run(p, [WALL], "Partition Wall", dry_run=False)
     assert result["applied"] == 1
     assert result["changed"][WALL]["details.height"] == {"current": 2.4, "new": 3}
+
+
+def test_an_element_that_failed_after_the_favourite_went_on_is_read_and_restored():
+    # Tapir 3.2.0 fails a stair Archicad moved to another story, before it writes back the
+    # kept fields: the Element ID would stay the favourite's without a word.
+    p = Project(version="3.2.0", moved={WALL: 1})
+    result = run(p, [WALL], "Partition Wall", dry_run=False, keep=["id"])
+    assert result["applied"] == 0
+    assert "moved the stair" in result["failed"][0]["message"]
+    assert p.elements[WALL]["id"] == "TEST-A" and result["restored"] == {"id": 1}
+    changed = result["changed"][WALL]
+    assert changed["story"] == {"current": 0, "new": 1}
+    assert changed["details.height"] == {"current": 2.4, "new": 3}
+    [note] = [n for n in result["notes"] if "under failed" in n]
+    assert "may not have been applied" in note
+    assert not any("were applied but are not read back" in n for n in result["notes"])
+
+
+def test_an_element_the_favourite_never_reached_shows_no_change():
+    p = Project(version="3.2.0", fail_apply={WALL: (-1, "no")})
+    result = run(p, [WALL], "Partition Wall", dry_run=False, keep=["id"])
+    assert result["applied"] == 0 and result["failed"][0]["message"] == "no"
+    assert not {"changed", "restored", "not_restored", "unchanged"} & set(result)
 
 
 def test_types_not_checked_live_get_a_general_warning():

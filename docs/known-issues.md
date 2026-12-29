@@ -555,7 +555,7 @@ Read in Tapir 1.7.1's `AttributeCommands.cpp` (2026-10-19), and the reason
   `subType` makes the fill Vector, an unknown `cutFillOrientation` becomes
   ProjectOrigin, an unknown building material or line type in a composite
   becomes index 0. All checked before sending.
-- **Texture flags can only be switched on.** Turning one off is refused.
+- **Texture flags can only be switched on** before Tapir 3.2.0. Turning one off is refused there.
 - **Archicad's own attributes** (index 1 of layers, lines and fills; the Solid
   and Empty fills; the last composite) refuse changes and deletes.
 - **Deleting a layer deletes its elements**, in every view (DevKit). The tool
@@ -670,7 +670,7 @@ saved. What was found:
   answered "Archicad accepted the change but did not apply the panel class." for 1 to 2 and
   2 to 1, and the panels kept their class; a class outside 1 to 2 was refused by name.
   `modify_elements` reports these under `failed`. Whether a hand-drawn curtain wall or
-  Archicad 30 behaves differently was not tried.
+  Archicad 30 behaves differently was not tried. **Fixed in Tapir 3.2.0** (below).
 
 Not run: a curtain wall drawn by hand, Archicad 30, a multi-choice value that is set, a
 picture or panel in Teamwork.
@@ -1019,6 +1019,96 @@ elements made for the check and deleted after it; the project was not saved.
 
 Not run: Archicad 30, an older Tapir against the new gates, a project whose location Archicad
 cannot read.
+
+## Tapir 3.2.0: the sync, 29.12.2026
+
+The definitions synced from the 3.2.0 tag (released 28.12.2026). 855 stock Tapir commands, seven
+of them new (`CreateWallEnds`, `Get3DModelBodiesOfElements`, `SetProfileValuesOfElements`,
+`GetStairSymbolParametersOfDefaults`, `SetStairSymbolParametersOfDefaults`,
+`MoveClassificationItems`, `ShowQuickPick`), none removed; no input field removed; 27 commands
+with changed inputs. The gateway reaches 929 (404 reads, 525 writes). The new commands are
+labelled 3.2.0 and absent from 3.1.0, so no label needs correcting. `install_tapir` pins 3.2.0,
+and its description now takes the number from the pin (it had said 2.0.0 since that release).
+What matters here:
+
+- **Curtain wall panel classes work:** `ModifyCurtainWallPanels` wrote the class through the
+  curtain wall's memo, which Archicad ignored; 3.2.0 changes the panel itself. Classes also take a
+  library part, and new ones can be added. `modify_elements` takes `libraryPartName`,
+  `libraryPartIndex` and `panelType` in `panelClasses`, and `addPanelClasses`, all gated on 3.2.0,
+  and returns the numbers of the new classes under `added_panel_classes`. A library part reads
+  back by its document name whichever name was sent, so its name is looked up in the loaded
+  library first, as Tapir looks it up; a name that is not loaded is refused in the dry run. Tapir
+  fails a curtain wall's whole class change over one bad item, so what it would refuse (a Generic
+  class with a library part, a name with an index) is refused there too.
+- **Morphs turn the right way:** up to 3.1.0 `xAxis`, `yAxis` and `zAxis` were taken, and read
+  back, as the rows of the rotation, which turned the morph the opposite way. A script that sent
+  the inverse rotation to make up for it must now send the real one. `create_elements` and
+  `modify_elements` warn on an older Tapir. `create_swept_beam`, `create_road_marking` and
+  `create_road_arrow` read a turned guide morph mirrored up to v1.8.0; they now read it right on
+  every Tapir.
+- **`offset` and `useFixedAngle` of objects and lamps stay refused in `modify_elements`:** 3.2.0's
+  definitions of `ModifyObjects` and `ModifyLamps` no longer say that Archicad discards them, but
+  it does (live, below), and Tapir now fails the item after its
+  other fields landed.
+- **Wall ends:** a new `create_elements` type. Archicad keeps a wall end as a Window element, so
+  searches, rules and counts of windows include wall ends, drawn by hand or not. Only
+  `GetDetailsOfElements` tells them apart, by `variation` `WAEN`.
+- **`SetDetailsOfElements` answers in the order of the input:** before, doors, windows and
+  skylights came first. `modify_elements` sends each batch in that order already, so results match
+  on either.
+- **Listings leave out owned objects by Archicad's own filter:** `GetAllElements` and
+  `GetElementsByType` used a slower check of their own before, which Tapir's source says gives the
+  same list. Other sub-elements (curtain wall panels, treads, a `BeamSegment`) are still listed.
+- **Changed elements light up for four seconds** while the Tapir palette shows the activity. Tapir
+  puts the lights out before it saves a picture, exports or publishes, and leaves a highlight set
+  with `HighlightElements` alone, so `capture_window` and `highlight_failures` are not affected.
+- **Picked up from the schemas, no code:** a curtain wall's `arcs` and `angle` 0, a spline's
+  `bezierHandles`, a skylight's `markerLibraryPartName`. 2D elements on a locked or missing
+  `layerIndex` are now refused by Tapir, item by item.
+- **A railing's story change moved it twice as far** up to 3.1.0. `modify_elements` warns there,
+  and on every Tapir now compares the height a railing got with its story and lists a wrong one
+  under `not_applied` as `elevation`.
+- **A stair a favourite moved to another story** (Archicad 30) comes back as a failure from 3.2.0,
+  after the settings went on and before Tapir wrote back the kept fields. `apply_favorites` now
+  reads failed elements too, writes back what `keep` names, and lists a changed story.
+- **Older than 3.2.0, found by the review:** from Tapir 2.0.2 the sentence for a GDL value Archicad
+  did not keep reads "the given value of", so `set_element_data` no longer knew it and listed the
+  element's other values as failed although they were written.
+- **`MoveClassificationItems`** moves a classification item under another one, which
+  `edit_classifications` does not do; its description names the command.
+- **`ShowQuickPick` waits for the person** and answers only when they choose or cancel, so a call
+  through the gateway hangs until then. Read from its definition, not tried.
+
+Live, 29.12.2026: the branch's code on MCP-Test (Archicad 29 build 5101, stock Tapir 3.2.0), on
+elements made for the check and deleted after it; the project was not saved.
+
+- **Panels:** on a new curtain wall a panel went from class 2 to 1 and back, both read back. A new
+  class with the library part "GS Curtain Wall Door Panel" came as number 3 and a plain copy as 4; a
+  panel took class 3 and reads that part. The same part given to class 2 by its file name landed.
+- **What Archicad does not keep on a class:** `panelType` Generic and a panel surface
+  (`outerSurfaceId`); each came back under `failed` and the curtain wall was put back.
+- **Morph:** a 4 x 1 x 1 m box with axes for +30 degrees lies where +30 degrees puts it (bounding
+  box x 69.50 to 73.46, y 60 to 62.87), and at +90 degrees after `modify_elements`.
+- **`offset` and `useFixedAngle`:** kept on none of six objects of different library parts, nor on a
+  lamp ("Ceiling Lamp").
+- **Wall end:** placed at the end of a wall, as high as the wall, `variation` `WAEN`; a second one
+  there was refused. `find_elements` counts it among the windows. An ordinary window made by
+  `CreateWindows` reads `CRWD` and a door `DOOR`, so no other `variation` says what the element is.
+- **Railing:** moved from story 0 to 1 it kept its 0.2 m above the story, and back with
+  `keep_elevation` it stayed at 3.2 m. The same holds in one undo step.
+- **Listing:** of 882 elements `GetAllElements` left out 454, all of them owned objects, the number
+  `get_model_summary` gives under `owned_parts`.
+- **Listing in an opened section:** the wall and the two beds the section cuts are listed; the
+  objects left out are its six story markers. Layouts and master layouts list the same either way.
+- **A GDL value the part changed:** a bed's `B` sent as 0.5 came back 1.2 and is under
+  `not_applied`; its `A`, sent in the same call, counts as applied.
+- **A stair given a favourite** on Archicad 29 stayed on its story and kept its Element ID.
+- **A surface's texture flag** was switched off and on again; the rest of the texture stayed.
+- **Also as designed:** spline handles, a curved and a horizontal curtain wall, undo by menu text,
+  selection, showing in plan and in 3D, and a capture with the same colours with the lights on and out.
+- **Live suite:** 17 passed, 4 skipped, one of the 17 from the floor plan.
+
+Not run: Archicad 26 to 28 and 30, an older Tapir against the new gates and warnings.
 
 ## Teamwork reservation: what Tapir reports and what is derived
 
