@@ -12,6 +12,7 @@ is docs/superpowers/specs/2026-10-19-element-data-kinds-design.md.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from multiconn_archicad.errors import APIErrorBase
@@ -515,13 +516,14 @@ def _shown_sent(c: Change):
 
 # Tapir 1.8.0 (#1698) reads the parameters back after the change and fails the
 # whole element when Archicad did not keep one, though it wrote the others. Our
-# read back tells which, so such an element counts as written.
-_NOT_KEPT = "did not keep the value of"
+# read back tells which, so such an element counts as written. From 2.0.2 its
+# sentence says "the given value of".
+_NOT_KEPT = re.compile(r"did not keep the (?:given )?value of")
 
 
 def _written(kind: str, outcome: object) -> object:
     if (kind == GDL and isinstance(outcome, dict)
-            and _NOT_KEPT in str(outcome.get("message") or "")):
+            and _NOT_KEPT.search(str(outcome.get("message") or ""))):
         return "ok"
     return outcome
 

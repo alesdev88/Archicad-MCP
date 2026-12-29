@@ -65,7 +65,9 @@ _UNCHECKED_WARNING = ("may also take the favourite's size, thickness, height or 
                       "elevation (not checked live for this type); the commit reports "
                       "every field it changed")
 _HIERARCHICAL_WARNING = ("gets only its own settings: Tapir leaves the settings of its "
-                         "parts (treads, posts, panels) alone so it does not move")
+                         "parts (treads, posts, panels) alone so its geometry stays; "
+                         "Archicad 30 can still move a stair to the story shown, and the "
+                         "commit then lists its story under changed")
 _LAYER_WARNING = "takes the favourite's layer"
 _ID_WARNING = "takes the favourite's Element ID (keep=[\"id\"] writes its own back)"
 _OWN_PART_WARNING = ("keeps its own library part, Element ID and layer (Tapir 1.8.0): it "

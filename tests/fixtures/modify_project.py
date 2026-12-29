@@ -306,6 +306,9 @@ class ModifyProject:
             if "floorIndex" in details:
                 # Keeps the height above the story, so it moves with the story.
                 shift = self._level(details["floorIndex"]) - self._level(entry["floorIndex"])
+                if entry["type"] == "Railing" and tuple(
+                        map(int, self.version.split("."))) < (3, 2, 0):
+                    shift *= 2        # its bottomOffset moved as well (Tapir #4518)
                 entry["floorIndex"] = details["floorIndex"]
                 self._shift_absolute(entry, shift)
             if "layerIndex" in details:

@@ -540,6 +540,10 @@ def _element_warnings(p: Planned, typed: dict, ctx: _Context) -> list[str]:
         else:
             out.append("keeps its height above the story, so it moves by "
                        f"{p.level_shift:+.2f} m")
+        if p.type == "Railing" and ctx.tapir < mf.RAILING_STORY_FIXED_IN:
+            out.append("Tapir before 3.2.0 moves a railing twice as far as its story: the "
+                       "commit reports the height it got; set bottomOffset in a second call, "
+                       "or update Tapir with install_tapir first")
     if p.command is not None:
         z_field = mf.ABSOLUTE_Z_FIELDS.get(p.command)
         z = mf.absolute_z(p.command, z_field, p.item.get(z_field)) if z_field else None

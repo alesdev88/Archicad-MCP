@@ -206,7 +206,8 @@ does not run (beams, columns, doors, windows, stairs, railings, markers, labels,
 dimensions, curtain walls and their panels, pictures), the door and window leaf write,
 or Suspend Groups switched for a move is refused before anything is sent, and the dry
 run says whether the call can go as one step. Without it a commit stays best effort,
-one undo step per command.
+one undo step per command (Tapir adds one of its own when it puts a railing right after a
+story change).
 
 `apply_favorites` makes elements match an office favourite: "make these 40 doors
 Internal Door". Without a favourite it lists the ones that fit. The dry run

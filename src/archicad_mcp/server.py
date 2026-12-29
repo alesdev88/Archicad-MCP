@@ -476,7 +476,8 @@ def _register_full_mode_tools(mcp: FastMCP, default_port: int | None) -> None:
         "\"name\"?, \"description\"?}. Systems: {\"system\": \"Name\", \"name\"?, "
         "\"description\"?, \"source\"?, \"version\"?, \"date\"? (YYYY-MM-DD)}. Items "
         "keep their GUID, so classified elements and property availability stay "
-        "attached. Moving an item to another parent is not supported. In a Teamwork "
+        "attached. This tool does not move an item to another parent; from Tapir 3.2.0 "
+        "MoveClassificationItems (execute_write_api_command) does. In a Teamwork "
         "project the Classifications set must be reserved first (reserve_elements "
         "object_sets)."),
         **_tool_meta("Edit classifications", read_only=False, destructive=True))

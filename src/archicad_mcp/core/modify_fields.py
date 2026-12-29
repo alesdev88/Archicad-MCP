@@ -265,6 +265,10 @@ _CUT_NEEDS_SLANT: dict[str, tuple[str, str, str]] = {
     "ModifyBeams": ("Horizontal", "a level beam", "Vertical"),
 }
 
+# Before it a railing's story change moved its bottom offset too, so the railing went twice
+# as far as its story (Tapir #4518). 3.2.0 reads it back, but not inside ExecuteCommands.
+RAILING_STORY_FIXED_IN = (3, 2, 0)
+
 COMMON_FIELDS = frozenset({"story", "layer", "draw_order", "keep_elevation", "id"})
 # Tapir #906: SetDetailsOfElements writes the Element ID.
 ELEMENT_ID_TAPIR = (1, 7, 3)

@@ -555,7 +555,7 @@ Read in Tapir 1.7.1's `AttributeCommands.cpp` (2026-10-19), and the reason
   `subType` makes the fill Vector, an unknown `cutFillOrientation` becomes
   ProjectOrigin, an unknown building material or line type in a composite
   becomes index 0. All checked before sending.
-- **Texture flags can only be switched on.** Turning one off is refused.
+- **Texture flags can only be switched on** before Tapir 3.2.0. Turning one off is refused there.
 - **Archicad's own attributes** (index 1 of layers, lines and fills; the Solid
   and Empty fills; the last composite) refuse changes and deletes.
 - **Deleting a layer deletes its elements**, in every view (DevKit). The tool
@@ -1065,6 +1065,17 @@ What matters here:
 - **Picked up from the schemas, no code:** a curtain wall's `arcs` and `angle` 0, a spline's
   `bezierHandles`, a skylight's `markerLibraryPartName`. 2D elements on a locked or missing
   `layerIndex` are now refused by Tapir, item by item.
+- **A railing's story change moved it twice as far** up to 3.1.0. `modify_elements` warns there,
+  and on every Tapir now compares the height a railing got with its story and lists a wrong one
+  under `not_applied` as `elevation`.
+- **A stair a favourite moved to another story** (Archicad 30) comes back as a failure from 3.2.0,
+  after the settings went on and before Tapir wrote back the kept fields. `apply_favorites` now
+  reads failed elements too, writes back what `keep` names, and lists a changed story.
+- **Older than 3.2.0, found by the review:** from Tapir 2.0.2 the sentence for a GDL value Archicad
+  did not keep reads "the given value of", so `set_element_data` no longer knew it and listed the
+  element's other values as failed although they were written.
+- **`MoveClassificationItems`** moves a classification item under another one, which
+  `edit_classifications` does not do; its description names the command.
 - **`ShowQuickPick` waits for the person** and answers only when they choose or cancel, so a call
   through the gateway hangs until then. Read from its definition, not tried.
 
@@ -1084,9 +1095,15 @@ elements made for the check and deleted after it; the project was not saved.
   there was refused. `find_elements` counts it among the windows. An ordinary window made by
   `CreateWindows` reads `CRWD` and a door `DOOR`, so no other `variation` says what the element is.
 - **Railing:** moved from story 0 to 1 it kept its 0.2 m above the story, and back with
-  `keep_elevation` it stayed at 3.2 m.
+  `keep_elevation` it stayed at 3.2 m. The same holds in one undo step.
 - **Listing:** of 882 elements `GetAllElements` left out 454, all of them owned objects, the number
   `get_model_summary` gives under `owned_parts`.
+- **Listing in an opened section:** the wall and the two beds the section cuts are listed; the
+  objects left out are its six story markers. Layouts and master layouts list the same either way.
+- **A GDL value the part changed:** a bed's `B` sent as 0.5 came back 1.2 and is under
+  `not_applied`; its `A`, sent in the same call, counts as applied.
+- **A stair given a favourite** on Archicad 29 stayed on its story and kept its Element ID.
+- **A surface's texture flag** was switched off and on again; the rest of the texture stayed.
 - **Also as designed:** spline handles, a curved and a horizontal curtain wall, undo by menu text,
   selection, showing in plan and in 3D, and a capture with the same colours with the lights on and out.
 - **Live suite:** 17 passed, 4 skipped, one of the 17 from the floor plan.

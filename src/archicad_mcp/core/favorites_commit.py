@@ -7,6 +7,10 @@ whose value differs, nested details flattened to dotted names, the layer and
 attribute references shown by name. Classifications, categories and property
 values are not read back: property reads are the class of read that has
 crashed Archicad 29.
+
+An element Tapir answers failure for is read and written back like the others: Tapir
+can fail it after the favourite went on, before it writes back the kept fields (a stair
+Archicad moved to another story, from 3.2.0; a kept field it could not restore).
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ from archicad_mcp.core.modify_fields import ATTRIBUTE_FIELDS
 from archicad_mcp.core.mutate import _group
 from archicad_mcp.extract import PROPERTY_FETCH_CHUNK, resolve_property_ids
 
-DETAIL_FIELDS = ["type", "id", "layerIndex", "drawIndex", "details"]
+DETAIL_FIELDS = ["type", "id", "floorIndex", "layerIndex", "drawIndex", "details"]
 ELEMENT_ID = "General_ElementID"
 # A stopped readback is recorded like an API error, so the report survives.
 _ERRORS = COMMIT_ERRORS
@@ -54,8 +58,9 @@ def _flatten(value, prefix: str, out: dict) -> None:
 
 
 def flat(entry: dict) -> dict:
-    """A details read as {name: value}: id, layer, draw_order, details.<path>."""
-    out = {"id": entry.get("id") or "", "layer": entry.get("layerIndex"),
+    """A details read as {name: value}: id, story, layer, draw_order, details.<path>."""
+    out = {"id": entry.get("id") or "", "story": entry.get("floorIndex"),
+           "layer": entry.get("layerIndex"),
            "draw_order": entry.get("drawIndex")}
     _flatten(entry.get("details") or {}, "details", out)
     return out
@@ -177,8 +182,8 @@ def _restore(conn: ArchicadConnection, p: FavoritePlan, before: dict[str, dict],
     return restored, missing, written
 
 
-def _unread(result: dict, p: FavoritePlan, before: dict[str, dict], landed: list[str],
-            applied: int, exc: APIErrorBase | ArchicadUnavailableError) -> dict:
+def _unread(result: dict, p: FavoritePlan, before: dict[str, dict], guids: list[str],
+            landed: list[str], applied: int, exc: APIErrorBase | ArchicadUnavailableError) -> dict:
     """The report when Archicad stopped answering after the apply.
 
     The favourite may have landed, so each element's own Element ID and layer
@@ -191,7 +196,7 @@ def _unread(result: dict, p: FavoritePlan, before: dict[str, dict], landed: list
     result["before"] = {g: {"id": before[g].get("id") or "",
                             "layer": p.layers.get(before[g].get("layerIndex"),
                                                   before[g].get("layerIndex"))}
-                        for g in landed if g in before}
+                        for g in guids if g in before}
     result["notes"] = ["Archicad stopped answering after the apply, so nothing was read "
                        "back or written back. 'before' holds each element's own Element "
                        "ID and layer: once Archicad answers, check the elements and write "
@@ -239,12 +244,12 @@ def commit(conn: ArchicadConnection, p: FavoritePlan) -> dict:
     if failed:
         result["failed"] = group_failures(failed, detail_key="favorite")
     try:
-        after = {g: e for g, e in _read(conn, landed, DETAIL_FIELDS).items() if g in before}
+        after = {g: e for g, e in _read(conn, guids, DETAIL_FIELDS).items() if g in before}
         restored, not_restored, _ = _restore(conn, p, before, after)
     except _ERRORS as exc:
-        return _unread(result, p, before, landed, len(applied), stopped or exc)
+        return _unread(result, p, before, guids, landed, len(applied), stopped or exc)
     names = _Names(conn, p.layers)
-    changes = {g: d for g in landed if g in after
+    changes = {g: d for g in guids if g in after
                if (d := diff(before[g], after[g], names))}
     result["applied"] = len(applied)
     shown, rest = cap_list(list(changes))
@@ -267,9 +272,13 @@ def commit(conn: ArchicadConnection, p: FavoritePlan) -> dict:
         result["stopped"] = error_fields(stopped)
     unread = [k for k in ("classifications", "categories", "properties") if p.flags.get(k)]
     notes = _notes(p.flags)
-    if unread:
+    if unread and landed:
         notes.append(f"{', '.join(unread).capitalize()} were applied but are not read "
                      "back; check them with get_element_data.")
+    if any(f["guid"] in changes for f in failed):
+        rest = f"; {', '.join(unread)} may not have been applied" if unread else ""
+        notes.append("An element under failed that is under changed too took the "
+                     f"favourite's settings before Tapir stopped{rest}.")
     if notes:
         result["notes"] = notes
     if p.window is not None:

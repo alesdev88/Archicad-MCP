@@ -3,7 +3,8 @@
 Items keep their GUID through a code or name change, so elements classified with
 them and properties available for them stay attached. Reparenting is not
 offered: the API item has no parent field, and delete plus recreate would
-detach every element.
+detach every element. Tapir 3.2.0's MoveClassificationItems does it and
+classifies the elements again; the tool's description names it.
 """
 from __future__ import annotations
 

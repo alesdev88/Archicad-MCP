@@ -779,6 +779,26 @@ def test_a_stair_and_a_railing_change_by_their_own_commands():
     assert project.elements[railing]["details"]["height"] == 1.1
 
 
+@pytest.mark.parametrize("version, landed", [("3.1.0", False), ("3.2.0", True)])
+def test_a_railing_that_left_its_height_above_the_story_is_reported(version, landed):
+    project = ModifyProject(version=version)
+    railing = _with(project, "RAIL-1", "Railing", bottomOffset=0.2, zCoordinate=0.2)
+    out = _commit(project, [{"guid": railing, "story": 1}])
+    assert out["modified"] == int(landed)
+    assert any("twice" in w["warning"] for w in out["warnings"]) is not landed
+    if not landed:
+        assert out["not_applied"] == [{"field": "elevation", "count": 1, "sample": [
+            {"guid": railing, "sent": 3.2, "read": 6.2}]}]
+        assert out["partly_applied"]["guids"] == [railing]      # the story did change
+
+
+def test_a_railing_given_a_new_bottom_offset_is_not_held_to_the_old_one():
+    project = ModifyProject(version="3.2.0")
+    railing = _with(project, "RAIL-1", "Railing", bottomOffset=0.2, zCoordinate=0.2)
+    out = _commit(project, [{"guid": railing, "story": 1, "bottomOffset": 0.5}])
+    assert out["modified"] == 1 and "not_applied" not in out
+
+
 def test_a_step_value_archicad_solved_differently_is_reported():
     # "Archicad solves the stair again within its baseline, so it may adjust the step values."
     project = ModifyProject(version="1.8.2")

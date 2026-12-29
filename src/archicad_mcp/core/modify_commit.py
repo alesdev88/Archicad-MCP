@@ -70,6 +70,8 @@ UNDO_NAME = "modify_elements"
 # with another schema, so the version is checked as well as the registration.
 EXECUTE_SINCE = (2, 2, 0)
 _COMMON = ("story", "layer", "draw_order", "id")
+# The height a railing's story change must leave it at, as a report names it.
+ELEVATION = "elevation"
 
 
 def setdetails_order(planned: list[Planned]) -> list[Planned]:
@@ -107,6 +109,8 @@ def _command_of(p: Planned, name: str) -> str | None:
         return SET_DETAILS
     if name == "keep_elevation":
         return MOVE
+    if name == ELEVATION:
+        return SET_DETAILS
     return p.command
 
 
@@ -117,6 +121,13 @@ def _has_common(p: Planned) -> bool:
 
 def _moves_back(p: Planned) -> bool:
     return bool(p.keep_elevation and p.level_shift)
+
+
+def _goes_with_story(p: Planned) -> bool:
+    """Whether the read has to show a railing as far above its new story as it was above the
+    old one (modify_fields.RAILING_STORY_FIXED_IN); not when the change sets its height."""
+    return bool(p.type == "Railing" and p.level_shift and not p.keep_elevation
+                and not set(p.item) & mf.RELATIVE_Z_FIELDS.get(p.command, frozenset()))
 
 
 def batch_commands() -> frozenset[str]:
@@ -496,13 +507,16 @@ def _judge(run: _Run, p: Planned, read: dict, levels: dict[int, float],
     # as landed after a rollback.
     if _moves_back(p) and not undone:
         checks.append(("keep_elevation", _absolute_height(p.entry, levels)))
+    elif _goes_with_story(p) and not undone:
+        height = _absolute_height(p.entry, levels)
+        checks.append((ELEVATION, None if height is None else height + p.level_shift))
     landed = pending = False
     for name, expected in checks:
         command = _command_of(p, name)
         if command not in sent:
             pending = True
             continue
-        if name == "keep_elevation":
+        if name in ("keep_elevation", ELEVATION):
             if expected is None:
                 verdict.count_unverified(name)
                 continue
