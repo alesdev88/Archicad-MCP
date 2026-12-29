@@ -374,7 +374,9 @@ class ModifyProject:
     def modify_classes(self, p):
         """ModifyCurtainWallClasses as its definition describes it (Tapir 2.2.0): each item
         picks a class of the curtain wall by classIndex or className, and only the given
-        fields change (a frameContour key by key)."""
+        fields change (a frameContour key by key). From 3.2.0 a panel class takes a panel
+        type and a library part, read back as hasLibraryPart and the part's document name,
+        and addPanelClasses adds copies numbered after the existing classes."""
         self._raise_if("ModifyCurtainWallClasses")
         results = []
         for item in p["curtainWallsWithClasses"]:
@@ -395,9 +397,32 @@ class ModifyProject:
                         if key == "frameContour":
                             kept[key].update(value)
                         elif key not in ("classIndex", "className"):
-                            kept[key] = copy.deepcopy(value)
-            results.append({"success": True})
+                            self._set_class_field(kept, key, value)
+            added = []
+            for new in item.get("addPanelClasses", []):
+                index = len(details["panelClasses"]) + 1
+                if (guid, "addPanelClasses", index) in self.unkept_classes:
+                    continue
+                source = details["panelClasses"][new.get("copyOfClassIndex", 1) - 1]
+                made = {**copy.deepcopy(source), "classIndex": index,
+                        "className": new["newClassName"]}
+                for key, value in new.items():
+                    if key not in ("newClassName", "copyOfClassIndex", "copyOfClassName"):
+                        self._set_class_field(made, key, value)
+                details["panelClasses"].append(made)
+                added.append({"classIndex": index, "className": made["className"]})
+            results.append({"success": True, **({"addedPanelClasses": added} if added else {})})
         return {"executionResults": results}
+
+    @staticmethod
+    def _set_class_field(kept: dict, key: str, value) -> None:
+        if key == "panelType":
+            kept["hasLibraryPart"] = value == "LibraryPart"
+        elif key in ("libraryPartName", "libraryPartIndex"):
+            kept["hasLibraryPart"] = True
+            kept[key] = value.removesuffix(".gsm") if isinstance(value, str) else value
+        else:
+            kept[key] = copy.deepcopy(value)
 
     def move(self, p):
         self._raise_if("MoveElements")

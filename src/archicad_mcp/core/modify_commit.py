@@ -2,9 +2,10 @@
 
 Order: SetDetailsOfElements (story, layer, draw order), then the
 keep_elevation move, then the Modify commands, then a read of every sent
-element. SetDetailsOfElements answers doors, windows and skylights that need
-their host first (ElementCommands.cpp pre-scan, 1.5.9 to 1.7.1), so each batch
-is sent in that order and results still match by position. Draw order steps
+element. Up to Tapir 3.1.0 SetDetailsOfElements answers doors, windows and
+skylights that need their host first (ElementCommands.cpp pre-scan), from 3.2.0 in
+the order of the input, so each batch is sent in that order already and results
+match by position on either. Draw order steps
 answer success whether or not they moved anything, and Archicad discards some
 fields silently, so success is not trusted: the readback decides `modified`.
 
@@ -221,6 +222,7 @@ class _Run:
         self.stopped: APIErrorBase | ArchicadUnavailableError | None = None
         self.suspend_left_on: str | None = None
         self.replaced: dict[str, str] = {}               # GUID -> the new element's GUID
+        self.added_classes: dict[str, list[dict]] = {}   # curtain wall -> its new panel classes
         self.one_step = one_step
         self.queue: list[tuple[str, list[Planned], dict]] = []
         self.step: dict | None = None                    # the ExecuteCommands call, once sent
@@ -246,7 +248,11 @@ class _Run:
         if not isinstance(outcome, dict):
             return False
         if command not in mf.ELEMENT_ANSWERS:
-            return outcome.get("success") is True
+            if outcome.get("success") is not True:
+                return False
+            if outcome.get("addedPanelClasses"):
+                self.added_classes[p.guid] = outcome["addedPanelClasses"]
+            return True
         element = outcome.get("elementId")
         new = element.get("guid") if isinstance(element, dict) else None
         if not isinstance(new, str) or not new:
@@ -615,6 +621,10 @@ def commit(conn: ArchicadConnection, plan: Plan, one_undo_step: bool = False) ->
     if run.replaced:
         # Never capped: the caller needs every new GUID to address the picture again.
         result["replaced"] = [{"guid": old, "new_guid": new} for old, new in run.replaced.items()]
+    if run.added_classes:
+        # The classIndex a panel or a cell takes to use the new class.
+        result["added_panel_classes"] = [{"guid": guid, "classes": classes}
+                                         for guid, classes in run.added_classes.items()]
     levels = {s["index"]: float(s["level"]) for s in plan.stories}
     try:
         after = (_read_details(conn, [run.read_guid(g) for g in run.sent])

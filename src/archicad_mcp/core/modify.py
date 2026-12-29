@@ -308,7 +308,7 @@ def _plan_common(p: Planned, fields: dict, ctx: _Context) -> None:
 def _pick_class(name: str, item: dict, classes: list[dict]) -> dict:
     """The class of the curtain wall a class item picks by classIndex, className or both;
     a name matches as layer names do (exact first, then trimmed and caseless)."""
-    word = mf.CLASS_LISTS[name]
+    word = mf.CLASS_LISTS.get(name, "panel")
     listing = ", ".join(mf.class_label(c) for c in classes)
     has = (f"its {word} classes are {listing}" if classes
            else f"it has no {'custom ' if word == 'frame' else ''}{word} classes")
@@ -370,12 +370,55 @@ def _plan_classes(p: Planned, name: str, value, ctx: _Context) -> None:
         if not given:
             raise _Skip(f"{name}: {word} class {label} is given without a field to change")
         sent.append({"classIndex": picked["classIndex"], **given})
-        expected[label] = given
-        current[label] = {k: _shown_class_field(k, picked.get(k), v, ctx)
+        expected[label] = mf.class_expected(given)
+        read = mf.class_read(picked)
+        current[label] = {k: _shown_class_field(k, read.get(k), v, ctx)
                           for k, v in given.items()}
         new[label] = {k: _shown_class_field(k, v, v, ctx) for k, v in given.items()}
     p.item[name] = sent
     p.display[name] = {"current": current, "new": new}
+    p.expected[name] = expected
+
+
+def _plan_added_classes(p: Planned, value, ctx: _Context) -> None:
+    """A curtain wall's addPanelClasses (Tapir 3.2.0): each a copy of one of its panel
+    classes, the first unless copyOfClassIndex or copyOfClassName picks another, under a name
+    of its own. Archicad numbers them after the existing ones, in the order given."""
+    name = mf.ADDED_CLASSES
+    fields = mf.class_fields(name)
+    if isinstance(value, list):
+        value = [{k: _resolve(k, v, ctx)[0] if k in fields else v for k, v in item.items()}
+                 if isinstance(item, dict) else item for item in value]
+    refused = _schema_refusal(mf.CURTAIN_WALL_CLASSES, {name: value})
+    if refused is not None:
+        raise _Skip(refused)
+    if not value:
+        raise _Skip(f"{name} lists no class to add")
+    classes = (p.entry.get("details") or {}).get("panelClasses")
+    if not isinstance(classes, list):
+        raise _Skip(f"{name}: GetDetailsOfElements does not list this curtain wall's panel "
+                    "classes (Archicad could not return them), so none can be copied")
+    if not classes:
+        raise _Skip(f"{name}: this curtain wall has no panel class to copy")
+    taken = {c.get("className") for c in classes}
+    sent, new, expected = [], {}, {}
+    for item in value:
+        called = item["newClassName"]
+        if called in taken:
+            raise _Skip(f"{name}: this curtain wall already has a panel class named '{called}'")
+        if called in expected:
+            raise _Skip(f"{name}: the panel class '{called}' is given twice")
+        pick = {key: item[given] for key, given in (("classIndex", "copyOfClassIndex"),
+                                                    ("className", "copyOfClassName"))
+                if given in item}
+        source = _pick_class(name, pick, classes) if pick else classes[0]
+        given = {k: v for k, v in item.items() if k in fields}
+        sent.append({"newClassName": called, "copyOfClassIndex": source["classIndex"], **given})
+        expected[called] = mf.class_expected(given)
+        label = f"{len(classes) + len(sent)} ({called}), a copy of {mf.class_label(source)}"
+        new[label] = {k: _shown_class_field(k, v, v, ctx) for k, v in given.items()}
+    p.item[name] = sent
+    p.display[name] = {"current": None, "new": new}
     p.expected[name] = expected
 
 
@@ -396,6 +439,9 @@ def _plan_typed(p: Planned, fields: dict, typed: dict, ctx: _Context) -> None:
         if name not in allowed:
             raise _Skip(f"{command} has no field '{name}'; it takes: "
                         f"{', '.join(sorted(allowed))}")
+        if name == mf.ADDED_CLASSES:
+            _plan_added_classes(p, value, ctx)
+            continue
         if command == mf.CURTAIN_WALL_CLASSES:
             _plan_classes(p, name, value, ctx)
             continue

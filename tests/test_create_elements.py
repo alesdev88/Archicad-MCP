@@ -433,6 +433,49 @@ def test_fields_archicad_discards_are_warned_about(field, value):
     assert result["ready"] == 3
 
 
+def wall_end(host: str, **extra) -> dict:
+    return {"ownerWallId": {"guid": host}, "end": "End", **extra}
+
+
+@pytest.mark.parametrize("name", ["wall_end", "wall ends", "CreateWallEnds"])
+def test_a_wall_end_goes_on_a_wall(name):
+    plan = Plan(types={W1: "Wall", S1: "Slab"})
+    result = create_elements(plan.connection(), name, [wall_end(W1), wall_end(S1)])
+    assert result["command"] == "CreateWallEnds" and result["ready"] == 1
+    [skipped] = result["skipped"]
+    assert skipped["index"] == 1 and "a wall_end goes in a Wall" in skipped["reason"]
+
+
+def test_a_wall_end_with_an_unknown_library_part_is_skipped():
+    plan = Plan(types={W1: "Wall"}, library=["Wall End Rounded"])
+    result = create_elements(plan.connection(), "wall_end",
+                             [wall_end(W1, libraryPartName="Wall End Round")])
+    assert "Wall End Rounded" in result["skipped"][0]["reason"]
+
+
+def test_a_wall_end_needs_tapir_3_2_0():
+    plan = Plan(types={W1: "Wall"}, tapir_version="3.1.0", missing_commands=["CreateWallEnds"])
+    assert "Tapir 3.2.0" in create_elements(plan.connection(), "wall_end",
+                                            [wall_end(W1)])["error"]
+
+
+AXES = {"xAxis": {"x": 0, "y": 1, "z": 0}, "yAxis": {"x": -1, "y": 0, "z": 0},
+        "zAxis": {"x": 0, "y": 0, "z": 1}}
+
+
+@pytest.mark.parametrize("version, warned", [("3.1.0", True), ("3.2.0", False)])
+def test_morph_axes_turn_the_other_way_before_tapir_3_2_0(version, warned):
+    from archicad_mcp.core.create import _morph_axes_warnings
+    conn = Plan(tapir_version=version).connection()
+    items = [{}, dict(AXES), {}]
+    warnings = _morph_axes_warnings(conn, "morph", items, [0, 1, 2])
+    assert bool(warnings) is warned
+    if warned:
+        assert "item 1" in warnings[0] and "opposite way" in warnings[0]
+    assert _morph_axes_warnings(conn, "morph", [{}], [0]) == []
+    assert _morph_axes_warnings(conn, "object", items, [0, 1, 2]) == []
+
+
 def test_a_long_run_of_items_is_named_by_its_first_indices():
     plan = Plan(library=["Chair 01"])
     result = create_elements(plan.connection(), "object", [chair() for _ in range(25)])

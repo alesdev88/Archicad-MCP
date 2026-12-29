@@ -24,7 +24,12 @@ from archicad_mcp.core.editability import active_window, refusals
 from archicad_mcp.core.part_placement import write_leaf_state
 from archicad_mcp.core.part_records import PartRecords
 from archicad_mcp.core.favorites_commit import ELEMENT_ID
-from archicad_mcp.core.modify_fields import ELEMENT_ID_TAPIR
+from archicad_mcp.core.modify_fields import (
+    ELEMENT_ID_TAPIR,
+    MORPH_AXES,
+    MORPH_AXES_FIXED_IN,
+    MORPH_AXES_REVERSED,
+)
 from archicad_mcp.extract import (
     PropertyFetchTooWideError,
     _fetch_types,
@@ -172,6 +177,18 @@ _ZONE_NOTES = (
     "with the Label tool) shows none, before or after UpdateZones. That is a view "
     "setting, not a missing stamp.",)
 
+_WALL_END_NOTES = (
+    "Beginning is at the wall's begCoordinate, End at its endCoordinate. The wall end is as "
+    "high as its wall and on its layer; a curved or polygonal wall, and an end that has a "
+    "wall end already, are refused.",
+    "Archicad keeps a wall end as a Window element, so reads and searches count it among the "
+    "windows; the variation WAEN in its details tells it apart.")
+
+_MORPH_NOTES = (
+    "xAxis, yAxis and zAxis are the directions of the morph's own axes in the project, unit "
+    "vectors, all three or none: turned by +30 degrees about Z, xAxis is (0.866, 0.5, 0) and "
+    "yAxis (-0.5, 0.866, 0). Tapir before 3.2.0 turns the morph the opposite way.",)
+
 _SKYLIGHT_NOTES = (
     "Tapir's own description says surface placement is left to Archicad and has not been "
     "verified for this command: look at the skylight on its roof after creating it.",)
@@ -200,7 +217,7 @@ CREATE_TYPES: dict[str, CreateType] = {
     "slab": CreateType("CreateSlabs", "slabsData", favorite_type="Slab",
                        notes=(_absolute_note("slab"),)),
     "roof": CreateType("CreateRoofs", "roofsData"),
-    "morph": CreateType("CreateMorphs", "morphsData"),
+    "morph": CreateType("CreateMorphs", "morphsData", notes=_MORPH_NOTES),
     "mesh": CreateType("CreateMeshes", "meshesData", favorite_type="Mesh"),
     "shell": CreateType("CreateShells", "shellsData", favorite_type="Shell"),
     "stair": CreateType("CreateStairs", "stairsData", favorite_type="Stair",
@@ -219,6 +236,8 @@ CREATE_TYPES: dict[str, CreateType] = {
                        hosts=("ownerWallId",), host_types=_WALL, notes=_DOOR_NOTES),
     "window": CreateType("CreateWindows", "windowsData", favorite_type="Window",
                          hosts=("ownerWallId",), host_types=_WALL, notes=_WINDOW_NOTES),
+    "wall_end": CreateType("CreateWallEnds", "wallEndsData", hosts=("ownerWallId",),
+                           host_types=_WALL, notes=_WALL_END_NOTES),
     "skylight": CreateType("CreateSkylights", "skylightsData", favorite_type="Skylight",
                            hosts=("ownerId",), host_types=frozenset({"Roof", "Shell"}),
                            notes=_SKYLIGHT_NOTES),
@@ -529,6 +548,18 @@ def _object_warnings(name: str, items: list[dict], ready: list[int]) -> list[str
         if sending:
             warnings.append(f"{field} on {_named(sending)}: {why}")
     return warnings
+
+
+def _morph_axes_warnings(conn: ArchicadConnection, name: str, items: list[dict],
+                         ready: list[int]) -> list[str]:
+    """Morphs given their axes on a Tapir that turns them the opposite way."""
+    turned = [i for i in ready if any(axis in items[i] for axis in MORPH_AXES)]
+    if name != "morph" or not turned:
+        return []
+    version = installed_version(conn)
+    if version is not None and _key(version) >= MORPH_AXES_FIXED_IN:
+        return []
+    return [f"{_named(turned)}: {MORPH_AXES_REVERSED}."]
 
 
 # The newest Tapir whose CreateDoors and CreateWindows change the tool for a part named
@@ -1057,6 +1088,7 @@ def create_elements(conn: ArchicadConnection, element_type: str,
                 + [text for i, texts in sorted(placed_warnings.items()) if i not in skipped
                    for text in texts]
                 + _object_warnings(name, items, ready)
+                + _morph_axes_warnings(conn, name, items, ready)
                 + _tool_part_warnings(conn, name, items, ready, dry_run)
                 + _part_name_parameter_warnings(conn, name, spec, items, ready)
                 + _absolute_height_warnings(conn, name, items, ready)

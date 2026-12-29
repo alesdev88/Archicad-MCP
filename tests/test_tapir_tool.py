@@ -38,8 +38,14 @@ async def test_install_tapir_without_confirm_is_a_dry_run(monkeypatch):
     seen = _capture(monkeypatch)
     out = await _call({})
     assert seen["dry_run"] is True and seen["replace"] is False and seen["versions"] is None
-    assert out["dry_run"] is True and out["tapir_version"] == "3.1.0"
+    assert out["dry_run"] is True and out["tapir_version"] == "3.2.0"
     assert out["restart_required"] == [] and out["backups"] == []
+
+
+async def test_install_tapir_names_the_release_it_pins():
+    async with Client(build_server(mode="full")) as client:
+        [tool] = [t for t in await client.list_tools() if t.name == "install_tapir"]
+    assert f"({load_pinned().version})" in tool.description
 
 
 async def test_install_tapir_confirm_passes_through(monkeypatch):

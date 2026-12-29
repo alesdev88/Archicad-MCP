@@ -29,6 +29,10 @@ The ones a caller cannot see from the schemas:
   ApplyRadialDimensionSettings).
 * ModifyMorphs rotationDegreesZ mixes the x and z rows of the transformation,
   which turns the morph about Y and around the project origin.
+* ModifyMorphs (and CreateMorphs) took xAxis, yAxis and zAxis as the rows of the rotation
+  before Tapir 3.2.0, which turns the morph the opposite way from the directions given;
+  GetDetailsOfElements read them the same way. From 3.2.0 both mean the directions of the
+  morph's own axes (ExtendedElementCommands.cpp, tmx).
 * ModifyPictures cannot change a picture in place: every call replaces it by a new
   picture with a new GUID, even when the value sent is the current one, and answers
   `elements` (the new elementId or an error per item) instead of executionResults.
@@ -40,6 +44,13 @@ The ones a caller cannot see from the schemas:
   (4 and up) and the panel classes (1 and up) GetDetailsOfElements lists for the curtain
   wall, picked by classIndex or className; Tapir reads the change back itself and
   answers failure when Archicad did not keep it (its bundled definition says so).
+  From 3.2.0 a panel class takes a library part (read back as hasLibraryPart with the
+  part's document name, whichever name was given), and addPanelClasses adds classes, each
+  a copy of an existing one, numbered after them.
+* Archicad 29 keeps no `offset` or `useFixedAngle` written to an object or a lamp (live on
+  MCP-Test, 29.12.2026: six objects of six, one lamp). Up to Tapir 3.1.0 such a change answers
+  success; from 3.2.0 Tapir reads it back and fails the item after its other fields landed
+  (#4619). So both stay refused before anything is sent.
 """
 from __future__ import annotations
 
@@ -120,6 +131,9 @@ DIMENSIONS_FIXED_IN = (1, 6, 0)
 # ones not sent (holes included). #1144: rotationDegreesZ turns a morph about the
 # vertical axis through its own origin.
 MESH_PARTS_FIXED_IN = MORPH_ROTATION_FIXED_IN = (1, 7, 3)
+# A morph's axes are their directions in the project (before: the rows of the rotation).
+MORPH_AXES_FIXED_IN = (3, 2, 0)
+MORPH_AXES = ("xAxis", "yAxis", "zAxis")
 
 # Fields a command took only from a later Tapir than the command itself. An older Tapir
 # checks the item against its own schema and refuses the element's whole change.
@@ -194,6 +208,7 @@ FIELD_SINCE: dict[tuple[str, str], tuple[int, int, int]] = {
     ("ModifyWindows", "jambDepthRight"): (3, 1, 0),
     ("ModifyWindows", "jambDepthSill"): (3, 1, 0),
     ("ModifyWindows", "wallCutUsing"): (3, 1, 0),
+    ("ModifyCurtainWallClasses", "addPanelClasses"): (3, 2, 0),
 }
 # Parts of an older field a command took only from a later Tapir, by path inside the
 # field's value ("a.b" a key below a key, "[]" every item of a list): the first new key
@@ -221,6 +236,8 @@ SUBFIELD_SINCE: dict[tuple[str, str], tuple[tuple[str, ...], tuple[int, int, int
     ("ModifyStairs", "structures"): (("[].libraryPartGuid",), (3, 0, 0)),
     ("ModifyStairs", "treads"): (("[].isCustom", "[].libraryPartGuid", "[].zOffset"),
                                  (3, 0, 0)),
+    ("ModifyCurtainWallClasses", "panelClasses"): (
+        ("[].libraryPartIndex", "[].libraryPartName", "[].panelType"), (3, 2, 0)),
 }
 # The same for the 3.1.0 definitions against the 3.0.0 ones, in fields that already have an
 # entry above (a railing segment's skewing) or gained their first part since.
@@ -308,9 +325,13 @@ CURTAIN_WALLS = "ModifyCurtainWalls"
 # The class lists it takes, with the word for their classes, and the fields of a class
 # item that pick its class rather than change it.
 CLASS_LISTS: dict[str, str] = {"frameClasses": "frame", "panelClasses": "panel"}
-_CLASS_PICKS = frozenset({"classIndex", "className"})
-_CURTAIN_WALL_OTHER = ("a curtain wall's frameClasses and panelClasses go through "
-                       "ModifyCurtainWallClasses and its other settings through "
+# The panel classes it adds (Tapir 3.2.0), and every field it takes.
+ADDED_CLASSES = "addPanelClasses"
+CLASS_FIELDS = frozenset({*CLASS_LISTS, ADDED_CLASSES})
+_CLASS_PICKS = frozenset({"classIndex", "className", "newClassName", "copyOfClassIndex",
+                          "copyOfClassName"})
+_CURTAIN_WALL_OTHER = ("a curtain wall's frameClasses, panelClasses and addPanelClasses go "
+                       "through ModifyCurtainWallClasses and its other settings through "
                        "ModifyCurtainWalls, one command per element in a call: send the "
                        "classes and the other settings in two calls")
 # Every Modify command, in the order a commit sends them.
@@ -321,12 +342,15 @@ def command_for(element_type: str, typed: dict) -> str | None:
     """The Modify command an element's typed fields go out with: a curtain wall's class
     lists by ModifyCurtainWallClasses, its other settings by ModifyCurtainWalls."""
     command = TYPE_COMMANDS.get(element_type)
-    if command == CURTAIN_WALL_CLASSES and not set(typed) & set(CLASS_LISTS):
+    if command == CURTAIN_WALL_CLASSES and not set(typed) & CLASS_FIELDS:
         return CURTAIN_WALLS
     return command
 
 _DISCARDED = ("Archicad discards this field (Tapir's own definition says so), so "
               "it would answer success and change nothing")
+_PLACEMENT_DISCARDED = ("Archicad discards this field and keeps the library part's own value: "
+                        "up to Tapir 3.1.0 the change answers success all the same, from 3.2.0 "
+                        "it fails while the element's other fields land")
 _STORY_NOT_FLOOR = "give the story as 'story', not floorIndex"
 # linkToSettings: its homeStoryDifference counts from the story shown at the moment, and
 # newCreationMode only tells Archicad how to place a new element.
@@ -340,10 +364,8 @@ _LINK_COMMANDS = ("ModifyBeams", "ModifyColumns", "ModifyCurtainWalls", "ModifyL
                   "ModifyMeshes", "ModifyMorphs", "ModifyObjects", "ModifyRoofs",
                   "ModifySlabs", "ModifyStairs", "ModifyWalls")
 _REFUSED: dict[tuple[str, str], str] = {
-    ("ModifyObjects", "offset"): _DISCARDED,
-    ("ModifyObjects", "useFixedAngle"): _DISCARDED,
-    ("ModifyLamps", "offset"): _DISCARDED,
-    ("ModifyLamps", "useFixedAngle"): _DISCARDED,
+    **{(command, field): _PLACEMENT_DISCARDED for command in ("ModifyObjects", "ModifyLamps")
+       for field in ("offset", "useFixedAngle")},
     ("ModifyLamps", "lightColor"): _DISCARDED,
     ("ModifyMeshes", "floorIndex"): _STORY_NOT_FLOOR,
     ("ModifyTexts", "floorIndex"): _STORY_NOT_FLOOR,
@@ -524,8 +546,8 @@ def allowed_fields(command: str) -> frozenset[str]:
 
 
 def class_fields(field: str) -> frozenset[str]:
-    """The fields a class item of a curtain wall's `field` (frameClasses, panelClasses)
-    changes, without the classIndex and className that pick its class."""
+    """The fields a class item of a curtain wall's `field` (frameClasses, panelClasses,
+    addPanelClasses) sets, without those that pick, name or copy its class."""
     item = _item_schema(CURTAIN_WALL_CLASSES)["properties"][field]["items"]
     return frozenset(item["properties"]) - _CLASS_PICKS
 
@@ -533,6 +555,23 @@ def class_fields(field: str) -> frozenset[str]:
 def class_label(item: dict) -> str:
     """A curtain wall class as the reports name it: its index and name, "4 (Mullion 60)"."""
     return f"{item.get('classIndex')} ({item.get('className')})"
+
+
+def class_read(item: dict) -> dict:
+    """A class as GetDetailsOfElements lists it, with the panelType Tapir takes for the
+    hasLibraryPart it reads."""
+    out = copy.deepcopy(item)
+    if isinstance(out.get("hasLibraryPart"), bool):
+        out["panelType"] = "LibraryPart" if out["hasLibraryPart"] else "Generic"
+    return out
+
+
+def class_expected(given: dict) -> dict:
+    """What a class should read once `given` has landed. A library part reads back by its
+    document name, whichever name was given, and Tapir fails the change when Archicad kept
+    another part, so here it only has to be a library part panel."""
+    out = {k: v for k, v in given.items() if k not in ("libraryPartName", "libraryPartIndex")}
+    return out if len(out) == len(given) else {**out, "panelType": "LibraryPart"}
 
 
 def wire_item(command: str, item: dict) -> dict:
@@ -590,7 +629,7 @@ def refusal(command: str, field: str, fields: dict, entry: dict,
     details = entry.get("details") or {}
     if field == "elementId" or field == ID_KEYS.get(command):
         return f"the element is addressed by 'guid'; leave {field} out"
-    if command == CURTAIN_WALL_CLASSES and field not in CLASS_LISTS:
+    if command == CURTAIN_WALL_CLASSES and field not in CLASS_FIELDS:
         return _CURTAIN_WALL_OTHER
     since = COMMAND_SINCE.get(command)
     if since is not None and tapir < since:
@@ -731,11 +770,14 @@ def current_value(command: str, field: str, entry: dict):
         return {"x": position.get("x"), "y": position.get("y"),
                 "z": details.get("zCoordinate")}
     if command == CURTAIN_WALL_CLASSES:
-        # By class, so a read compares on the classes and fields that were sent.
-        classes = details.get(field)
+        # By class, so a read compares on the classes and fields that were sent; a class
+        # that was added is known by its name.
+        added = field == ADDED_CLASSES
+        classes = details.get("panelClasses" if added else field)
         if not isinstance(classes, list):
             return None
-        return {class_label(c): copy.deepcopy(c) for c in classes if isinstance(c, dict)}
+        return {c.get("className") if added else class_label(c): class_read(c)
+                for c in classes if isinstance(c, dict)}
     if (command, field) in _PICKED_PARTS:
         return copy.deepcopy(picked_parts(command, field, details.get(field)))
     if command == "ModifyRoofs" and field == "levels":
@@ -799,6 +841,12 @@ def home_story(z: float, stories: list[dict]) -> int:
     return home
 
 
+MORPH_AXES_REVERSED = (
+    "Tapir before 3.2.0 turns a morph the opposite way from the xAxis, yAxis and zAxis given "
+    "(it takes them as the rows of the rotation, not as the directions of the morph's axes): "
+    "send the inverse rotation, or update Tapir with install_tapir")
+
+
 def side_effects(command: str, fields: dict, entry: dict,
                  tapir: tuple[int, int, int] = (0, 0, 0)) -> list[str]:
     """Warnings for what a field changes besides itself, on the installed Tapir."""
@@ -830,6 +878,9 @@ def side_effects(command: str, fields: dict, entry: dict,
             out.append("cross-section fields apply to every segment")
     if command == "ModifyMorphs" and "body" in fields:
         out.append("body replaces the morph's whole geometry")
+    if command == "ModifyMorphs" and set(MORPH_AXES) & set(fields) \
+            and tapir < MORPH_AXES_FIXED_IN:
+        out.append(MORPH_AXES_REVERSED)
     if command == "ModifyRoofs":
         if "polygonOutline" in fields:
             out.append("polygonOutline replaces the pivot polygon and makes the "
